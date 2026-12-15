@@ -1,0 +1,205 @@
+# TÀI LIỆU BÀN GIAO — BACKEND MICROSERVICES (WiFi CSI Eldercare)
+
+Tài liệu này mô tả trạng thái bàn giao đầy đủ của phần Backend theo
+`Bao_cao_de_xuat_kien_truc_backend_microservices.docx`, bao gồm toàn bộ 8 service
+(Discovery, API Gateway, Identity, Care, Device, Monitoring, Event, Notification) và
+Swagger UI tập trung.
+
+---
+
+## 1. Tổng quan & danh sách Service
+
+Hệ thống giám sát & chăm sóc người cao tuổi tại nhà: ESP32 thu WiFi CSI → ThingsBoard → Backend
+Spring Boot Microservices → App Flutter.
+
+| Service | Vai trò | Build | Java | Port | Eureka name | Database |
+|---|---|---|---|---|---|---|
+| `discovery_server` | Eureka Server (service registry) | Maven | 21 | 8761 | - | - |
+| `api_gateway` | Điểm vào API, định tuyến, CORS, JWT, Swagger UI | Maven | 21 | 8080 | `gateway-service` | - |
+| `identity_service` | Tài khoản, JWT, refresh token | Maven | 17 | 8081 | `identity-service` | `identity_db` |
+| `care_service` | Hồ sơ người già, quan hệ theo dõi, nhà/phòng, lịch & nhắc thuốc | Maven | 21 | 8082 | `care-service` | `care_db` |
+| `device_service` | Đăng ký thiết bị, ánh xạ ThingsBoard, gán phòng | Maven | 21 | 8083 | `device-service` | `device_db` |
+| `monitoring_service` | Trạng thái hiện tại, lịch sử activity, heartbeat, online/offline | Maven | 21 | 8084 | `monitoring-service` | `monitoring_db` |
+| `event_service` | Fall Event (chống trùng + state machine), SOS, phân công xử lý | Maven | 21 | 8085 | `event-service` | `event_db` |
+| `notification_service` | Quản lý FCM token, gửi thông báo đẩy và lưu lịch sử gửi | Maven | 21 | 8086 | `notification-service` | `notification_db` |
+
+---
+
+## 2. Kiến trúc & luồng
+
+```
+ESP32 ──telemetry/status──> ThingsBoard ──Rule Engine webhook──> Monitoring Service
+                                                                      │ (FALL)
+Flutter ──REST──> API Gateway ──lb──> Identity / Care / Device / Monitoring / Event / Notification
+                                                                      │
+Care Service (Medication Scheduler) ──────────────────────────> Notification Service ──> FCM
+Event Service ──lb(REST nội bộ)──> Device / Care Service ─────> Notification Service ──> FCM
+Care Service ──MedicationHardwareChannel (toggle)──> ThingsBoard ──> ESP32 (khi bật phần cứng)
+```
+
+- Backend **không** host MQTT Broker, **không** kết nối MQTT trực tiếp ESP32.
+- Mỗi service sở hữu database riêng, không FK vật lý xuyên service (chỉ tham chiếu UUID logic).
+- Flyway quản lý schema; `spring.jpa.hibernate.ddl-auto=validate`.
+
+---
+
+## 3. Cấu hình môi trường
+
+Tất cả biến môi trường nằm trong `backend/.env.example` (copy thành `backend/.env` trước khi chạy):
+
+- **ThingsBoard:** `THINGSBOARD_BASE_URL`, `THINGSBOARD_JWT_TOKEN`, `API_KEY`, `DEVICES_ACCESS_TOKEN`,
+  `THINGSBOARD_WEBHOOK_SECRET` (tuỳ chọn cho header `X-Webhook-Secret`).
+- **JWT (dùng chung Gateway + Identity):** `JWT_SECRET`, `JWT_ISSUER`, `JWT_ACCESS_TTL`, `JWT_REFRESH_TTL`.
+  > `JWT_SECRET` **bắt buộc giống nhau** ở `identity_service` và `api_gateway`.
+- **Database:** `IDENTITY_DB_*`, `CARE_DB_*`, `DEVICE_DB_*`, `MONITORING_DB_*`, `EVENT_DB_*`, `NOTIFICATION_DB_*`.
+- **Medication (Software-first & Hardware toggle):**
+  - `MEDICATION_HARDWARE_SYNC_ENABLED=false` (mặc định `false`: nhắc thuốc chạy hoàn toàn qua phần mềm).
+  - `MEDICATION_MISSED_GRACE_MINUTES=60` (thời gian ân hạn trước khi chuyển `PENDING` → `MISSED`).
+- **Eureka:** `EUREKA_SERVER_URL` (mặc định `http://localhost:8761/eureka`).
+- **FCM (Notification Service):** `FCM_ENABLED=false` (dev mặc định log-only), `FCM_ENDPOINT`, `FCM_BEARER_TOKEN`.
+- **Seed (dev):** `APP_SEED_ENABLED`, `APP_SEED_ADMIN_EMAIL`, `APP_SEED_ADMIN_PASSWORD`.
+
+Các biến DB của `database/docker-compose.yml` nằm ở `database/.env` (xem `database/.env.example`).
+
+---
+
+## 4. Hướng dẫn chạy
+
+### 4.1. Khởi động PostgreSQL (Docker)
+
+```powershell
+cd d:\DACN2\wifi-csi-eldercare\database
+docker compose up -d
+```
+
+Script `database/init/01-create-databases.sh` tạo 6 database + role:
+`identity_db`, `care_db`, `device_db`, `monitoring_db`, `event_db`, `notification_db` (PostgreSQL ở `localhost:55432`).
+
+### 4.2. Chạy toàn bộ 8 service (khuyến nghị dùng JAR để tiết kiệm RAM trên Windows)
+
+Đóng gói JAR (chỉ cần chạy lại khi sửa code):
+```powershell
+.\mvnw.cmd package -DskipTests
+```
+
+Chạy theo thứ tự **Discovery → các service con → API Gateway** (nên kèm `-Xms32m -Xmx192m -XX:+UseSerialGC` nếu chạy cả 8 service trên cùng máy Windows):
+
+```powershell
+java -Xms32m -Xmx192m -XX:+UseSerialGC -jar discovery_server\target\discovery_server-0.0.1-SNAPSHOT.jar
+java -Xms32m -Xmx192m -XX:+UseSerialGC -jar identity_service\target\identity_service-0.0.1-SNAPSHOT.jar
+java -Xms32m -Xmx192m -XX:+UseSerialGC -jar care_service\target\care_service-0.0.1-SNAPSHOT.jar
+java -Xms32m -Xmx192m -XX:+UseSerialGC -jar device_service\target\device_service-0.0.1-SNAPSHOT.jar
+java -Xms32m -Xmx192m -XX:+UseSerialGC -jar monitoring_service\target\monitoring_service-0.0.1-SNAPSHOT.jar
+java -Xms32m -Xmx192m -XX:+UseSerialGC -jar event_service\target\event_service-0.0.1-SNAPSHOT.jar
+java -Xms32m -Xmx192m -XX:+UseSerialGC -jar notification_service\target\notification_service-0.0.1-SNAPSHOT.jar
+java -Xms32m -Xmx192m -XX:+UseSerialGC -jar api_gateway\target\api_gateway-0.0.1-SNAPSHOT.jar
+```
+
+Hoặc chạy chế độ dev từng service bằng Maven: `.\mvnw.cmd spring-boot:run`.
+- **Swagger UI tập trung:** `http://localhost:8080/swagger-ui.html`
+- **Eureka Dashboard:** `http://localhost:8761`
+- **Health check:** `http://localhost:{port}/actuator/health`
+
+---
+
+## 5. Bảo mật & luồng xác thực JWT
+
+1. Flutter gọi `POST /api/v1/auth/login` → nhận `accessToken` + `refreshToken`.
+2. Các API khác gọi qua Gateway với header `Authorization: Bearer <accessToken>`.
+3. **Gateway** (`JwtAuthenticationFilter`) xác thực chữ ký + issuer, inject header `X-User-Id`, `X-User-Email`, `X-User-Roles`.
+4. Endpoint công khai qua Gateway: `/api/v1/auth/**`, `/actuator/**`, `/swagger-ui/**`, `/v3/api-docs/**`, `/webjars/**`.
+5. API nội bộ dùng prefix `/internal/...`, **không** đi qua Gateway.
+
+---
+
+## 6. Thiết kế nhắc thuốc: Software-first & Mở rộng phần cứng tối giản
+
+### 6.1. Luồng nhắc thuốc qua phần mềm (đang bật mặc định)
+- `MedicationSchedulerService` (`care_service`) chạy định kỳ (`app.medication.reminder-check-ms=60000`ms):
+  1. Quét các `medication_schedules` đang `ACTIVE` trong khoảng `start_date`..`end_date` theo `timezone`.
+  2. Với mỗi `medication_reminders` đang `enabled=true` đến giờ nhắc, tạo bản ghi `medication_logs` trạng thái `PENDING` (idempotent theo `UNIQUE(schedule_id, scheduled_at)`).
+  3. Gọi `notification_service` (`/internal/notifications/send`) để gửi thông báo `MEDICATION_REMINDER` tới toàn bộ người thân (`care_relationships` `ACTIVE`).
+  4. Sau `app.medication.missed-grace-minutes` (mặc định 60 phút) nếu log vẫn `PENDING`, tự động chuyển `MISSED` và gửi thông báo `MEDICATION_MISSED`.
+- Người dùng xem và tương tác qua app Flutter:
+  - `GET /api/v1/elderly/{id}/medication-logs` (lọc theo `?status=PENDING|TAKEN|SKIPPED|MISSED`)
+  - `GET /api/v1/medication-schedules/{id}/logs`
+  - `POST /api/v1/medication-logs/{id}/confirm` (chuyển `TAKEN`)
+  - `POST /api/v1/medication-logs/{id}/skip` (chuyển `SKIPPED`)
+  - `POST /api/v1/elderly/{id}/medication-reminders/trigger-check` (kích hoạt kiểm tra ngay để test/demo)
+
+### 6.2. Cách bật nhắc thuốc qua phần cứng (ESP32 / ThingsBoard) đơn giản nhất
+- Toàn bộ giao tiếp đẩy lịch xuống phần cứng được trừu tượng hóa qua interface `MedicationHardwareChannel`:
+  - Khi `MEDICATION_HARDWARE_SYNC_ENABLED=false` (hiện tại): dùng `SoftwareOnlyHardwareChannel` (no-op, không gọi ThingsBoard).
+  - **Khi triển khai phần cứng sau này:** chỉ cần:
+    1. Đổi `MEDICATION_HARDWARE_SYNC_ENABLED=true` trong `backend/.env` (`ThingsBoardHardwareChannel` tự động kích hoạt).
+    2. Gọi `POST /api/v1/medication-schedules/{id}/sync` để đẩy RPC `setMedicationSchedule` xuống ESP32 qua ThingsBoard.
+    3. Cấu hình Rule Chain trên ThingsBoard trỏ về webhook sẵn có `POST /internal/integrations/thingsboard/medication-confirmations` — webhook này cập nhật thẳng vào bảng `medication_logs` dùng chung với phần mềm.
+
+---
+
+## 7. Chi tiết từng service
+
+### 7.1. Identity Service (`identity_service`, 8081, `identity_db`)
+- **Bảng:** `users`, `user_roles`, `refresh_tokens` (`V1`…`V3`).
+- `POST /api/v1/auth/register|login|refresh|logout`, `GET /api/v1/auth/me`, `GET /api/v1/users`, `GET /api/v1/users/{id}`, `GET /internal/users/{id}`.
+- Seeder dev: `admin@example.com` / `Admin@123`.
+
+### 7.2. Care Service (`care_service`, 8082, `care_db`)
+- **Bảng:** `elderly_profiles`, `care_relationships`, `homes`, `rooms`, `medication_schedules`, `medication_reminders`, `medication_logs`, `medication_device_syncs` (`V1`…`V8`).
+- API: `/api/v1/elderly/**`, `/api/v1/me/elderly`, `/api/v1/homes/**`, `/api/v1/rooms/**`, `/api/v1/medication-schedules/**`, `/api/v1/medication-logs/**`.
+- Internal: `/internal/elderly/{id}`, `/internal/rooms/{roomId}/context`, `/internal/elderly/{id}/caregivers`, `/internal/integrations/thingsboard/medication-confirmations`.
+
+### 7.3. Device Service (`device_service`, 8083, `device_db`)
+- **Bảng:** `devices`, `device_room_assignments` (`V1`…`V2`).
+- API: `/api/v1/devices/**`, `/api/v1/rooms/{roomId}/devices`.
+- Internal: `/internal/devices/by-thingsboard/{tbId}`, `/internal/rooms/{roomId}/devices`, `/internal/devices/{deviceId}/current-room`.
+
+### 7.4. Monitoring Service (`monitoring_service`, 8084, `monitoring_db`)
+- **Bảng:** `device_latest_states`, `activity_events`, `device_status_history`, `integration_messages` (`V1`…`V4`).
+- **Integration webhook (idempotent theo `messageId`):**
+  - `POST /internal/integrations/thingsboard/telemetry` (`ACTIVITY_UPDATE`, `HEARTBEAT`; nếu `activity=FALL` sẽ đẩy sang `event_service`).
+  - `POST /internal/integrations/thingsboard/device-status` (`DEVICE_STATUS`: `ONLINE`/`OFFLINE`, chỉ ghi history khi trạng thái đổi).
+- **Public API:**
+  - `GET /api/v1/devices/{id}/state`
+  - `GET /api/v1/devices/{id}/status-history`
+  - `GET /api/v1/elderly/{id}/activities` (lọc `activity`, `from`, `to`, phân trang)
+  - `GET /api/v1/elderly/{id}/devices/states`
+
+### 7.5. Event Service (`event_service`, 8085, `event_db`)
+- **Bảng:** `fall_events`, `fall_event_transitions`, `sos_events`, `event_assignments` (`V1`…`V4`).
+- **State machine Fall Event:** `PENDING_CONFIRMATION` → `CONFIRMED` / `FALSE_ALARM`; `CONFIRMED` → `RESOLVED`.
+- **Chống trùng:** gom tín hiệu `FALL` theo `elderly_id` trong cửa sổ `EVENT_FALL_DEDUP_SECONDS` (mặc định 120s).
+- **Public API:**
+  - `GET /api/v1/elderly/{id}/events`, `GET /api/v1/events/{id}`
+  - `POST /api/v1/events/{id}/confirm`, `POST /api/v1/events/{id}/false-alarm`, `POST /api/v1/events/{id}/resolve`
+  - `POST /api/v1/elderly/{id}/sos`, `GET /api/v1/elderly/{id}/sos`, `POST /api/v1/sos/{id}/resolve`
+- **Internal:** `POST /internal/events/fall-signals`.
+
+### 7.6. Notification Service (`notification_service`, 8086, `notification_db`)
+- **Bảng:** `user_devices`, `notifications`, `notification_deliveries` (`V1`…`V3`).
+- **Public API:**
+  - `POST /api/v1/notifications/tokens`, `DELETE /api/v1/notifications/tokens`
+  - `GET /api/v1/notifications`
+  - `PATCH /api/v1/notifications/{id}/read` (và `POST /api/v1/notifications/{id}/read`)
+- **Internal:** `POST /internal/notifications/send` (tạo bản ghi `notifications` và gửi FCM hoặc `SKIPPED_FCM_DISABLED`/`SKIPPED_NO_TOKEN` trong dev).
+
+### 7.7. API Gateway (`api_gateway`, 8080)
+- Định tuyến đầy đủ cho 6 service nghiệp vụ (các route cụ thể của `monitoring-service` và `event-service` đặt trước route tổng quát của `device-service` và `care-service`).
+- Swagger UI tổng hợp toàn hệ thống tại `http://localhost:8080/swagger-ui.html` (gom `/v3/api-docs/{identity,care,device,monitoring,event,notification}`).
+
+---
+
+## 8. Kiểm chứng đã thực hiện
+
+- Biên dịch & đóng gói JAR (`.\mvnw.cmd package -DskipTests`) **thành công** cho cả 8 service.
+- Khởi chạy đồng thời cả 8 service kết nối PostgreSQL Docker (`localhost:55432`):
+  - Flyway migration chạy tự động cho cả 6 database (`identity_db`, `care_db`, `device_db`, `monitoring_db`, `event_db`, `notification_db`).
+  - Tất cả 8 service trả `/actuator/health` = `UP` và đăng ký đầy đủ trên Eureka (`http://localhost:8761`).
+  - Toàn bộ 6 endpoint `/v3/api-docs/{identity,care,device,monitoring,event,notification}` qua Gateway `8080` đều trả `200 OK`.
+
+## 9. Bước tiếp theo khi triển khai thực tế
+
+1. **Cấu hình Rule Chain trên ThingsBoard** để bắn webhook `telemetry` và `device-status` về `monitoring_service` (kèm `X-Webhook-Secret`).
+2. **Cấu hình Firebase Cloud Messaging (FCM)** (`FCM_ENABLED=true`, `FCM_ENDPOINT`, `FCM_BEARER_TOKEN`) khi kết nối app Flutter thật.
+3. **WebSocket / SSE** nếu cần đẩy trạng thái realtime tức thì tới Flutter ngoài FCM.
+4. **Bảo mật nội bộ:** bổ sung `X-Internal-Token` cho các endpoint `/internal/**` và dockerize các service Spring Boot khi deploy server.

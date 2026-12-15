@@ -3,6 +3,10 @@ server:
 
 app:
   api-prefix: /api
+  jwt:
+    # Phai TRUNG voi app.jwt.secret cua identity_service
+    secret: ${JWT_SECRET:dev-only-secret-change-me-please-32bytes-min-0001}
+    issuer: ${JWT_ISSUER:wifi-csi-eldercare}
 
 spring:
   application:
@@ -46,16 +50,85 @@ spring:
               enabled: true
 
           routes:
-            - id: user-service
-              uri: lb://user-service
+            # OpenAPI docs aggregation cho Swagger UI tap trung
+            - id: identity-service-docs
+              uri: lb://identity-service
               predicates:
-                - Path=${app.api-prefix}/auth/**, ${app.api-prefix}/user/**
+                - Path=/v3/api-docs/identity
+              filters:
+                - RewritePath=/v3/api-docs/identity, /v3/api-docs
+            - id: care-service-docs
+              uri: lb://care-service
+              predicates:
+                - Path=/v3/api-docs/care
+              filters:
+                - RewritePath=/v3/api-docs/care, /v3/api-docs
+            - id: device-service-docs
+              uri: lb://device-service
+              predicates:
+                - Path=/v3/api-docs/device
+              filters:
+                - RewritePath=/v3/api-docs/device, /v3/api-docs
+            - id: monitoring-service-docs
+              uri: lb://monitoring-service
+              predicates:
+                - Path=/v3/api-docs/monitoring
+              filters:
+                - RewritePath=/v3/api-docs/monitoring, /v3/api-docs
+            - id: event-service-docs
+              uri: lb://event-service
+              predicates:
+                - Path=/v3/api-docs/event
+              filters:
+                - RewritePath=/v3/api-docs/event, /v3/api-docs
+            - id: notification-service-docs
+              uri: lb://notification-service
+              predicates:
+                - Path=/v3/api-docs/notification
+              filters:
+                - RewritePath=/v3/api-docs/notification, /v3/api-docs
+
+            # Thu tu quan trong: route cu the phai dat truoc route tong quat
+            # Monitoring Service: trang thai thiet bi, lich su activity
+            - id: monitoring-service
+              uri: lb://monitoring-service
+              predicates:
+                - Path=${app.api-prefix}/v1/devices/*/state,${app.api-prefix}/v1/devices/*/status-history,${app.api-prefix}/v1/elderly/*/activities,${app.api-prefix}/v1/elderly/*/devices/states
               filters:
                 - PreserveHostHeader
-            - id: csi-service
-              uri: lb://csi-service
+            # Event Service: fall events, SOS
+            - id: event-service
+              uri: lb://event-service
               predicates:
-                - Path=${app.api-prefix}/csi-hardware/**
+                - Path=${app.api-prefix}/v1/elderly/*/events,${app.api-prefix}/v1/elderly/*/sos,${app.api-prefix}/v1/events/**,${app.api-prefix}/v1/sos/**
+              filters:
+                - PreserveHostHeader
+            # Notification Service: FCM tokens, lich su thong bao
+            - id: notification-service
+              uri: lb://notification-service
+              predicates:
+                - Path=${app.api-prefix}/v1/notifications/**
+              filters:
+                - PreserveHostHeader
+            # Device Service: /api/v1/devices/** va /api/v1/rooms/{roomId}/devices
+            - id: device-service
+              uri: lb://device-service
+              predicates:
+                - Path=${app.api-prefix}/v1/devices/**,${app.api-prefix}/v1/rooms/*/devices
+              filters:
+                - PreserveHostHeader
+            # Care Service: elderly, home, room, medication
+            - id: care-service
+              uri: lb://care-service
+              predicates:
+                - Path=${app.api-prefix}/v1/elderly/**,${app.api-prefix}/v1/me/elderly/**,${app.api-prefix}/v1/homes/**,${app.api-prefix}/v1/rooms/**,${app.api-prefix}/v1/medication-schedules/**,${app.api-prefix}/v1/medication-logs/**
+              filters:
+                - PreserveHostHeader
+            # Identity Service: auth va users
+            - id: identity-service
+              uri: lb://identity-service
+              predicates:
+                - Path=${app.api-prefix}/v1/auth/**,${app.api-prefix}/v1/users/**
               filters:
                 - PreserveHostHeader
 
@@ -74,6 +147,29 @@ eureka:
     fetch-registry: true
 
 management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
   endpoint:
     health:
-      show-details: always
+      probes:
+        enabled: true
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+    urls:
+      - name: identity-service
+        url: /v3/api-docs/identity
+      - name: care-service
+        url: /v3/api-docs/care
+      - name: device-service
+        url: /v3/api-docs/device
+      - name: monitoring-service
+        url: /v3/api-docs/monitoring
+      - name: event-service
+        url: /v3/api-docs/event
+      - name: notification-service
+        url: /v3/api-docs/notification
+    urls-primary-name: identity-service

@@ -1,6 +1,6 @@
 spring:
   application:
-    name: discovery_server
+    name: discovery-server
 server:
   port: 8761
 eureka:

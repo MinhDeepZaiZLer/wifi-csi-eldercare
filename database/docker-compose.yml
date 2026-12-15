@@ -1,0 +1,71 @@
+
+name: elderly-care
+
+services:
+  postgres:
+    image: postgres:18.7
+    container_name: elderly-care-postgres
+    restart: unless-stopped
+
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: postgres
+
+      IDENTITY_DB_PASSWORD: ${IDENTITY_DB_PASSWORD}
+      CARE_DB_PASSWORD: ${CARE_DB_PASSWORD}
+      DEVICE_DB_PASSWORD: ${DEVICE_DB_PASSWORD}
+      MONITORING_DB_PASSWORD: ${MONITORING_DB_PASSWORD}
+      EVENT_DB_PASSWORD: ${EVENT_DB_PASSWORD}
+      NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD}
+
+    ports:
+      - "127.0.0.1:55432:5432"
+
+    volumes:
+      - elderly_care_pgdata:/var/lib/postgresql/18/docker
+      - ./init:/docker-entrypoint-initdb.d:ro
+
+    networks:
+      - elderly-care-network
+
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  pgadmin:
+    image: dpage/pgadmin4:latest
+    container_name: elderly-care-pgadmin
+    restart: unless-stopped
+
+    environment:
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_EMAIL}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_PASSWORD}
+      PGADMIN_CONFIG_SERVER_MODE: "False"
+
+    ports:
+      - "127.0.0.1:5050:80"
+
+    volumes:
+      - elderly_care_pgadmin_data:/var/lib/pgadmin
+
+    networks:
+      - elderly-care-network
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  elderly_care_pgdata:
+    name: elderly_care_pgdata
+
+  elderly_care_pgadmin_data:
+    name: elderly_care_pgadmin_data
+
+networks:
+  elderly-care-network:
+    name: elderly-care-network
+    driver: bridge
