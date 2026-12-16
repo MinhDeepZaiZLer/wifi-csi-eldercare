@@ -23,6 +23,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
@@ -49,37 +50,86 @@ public class MedicationSyncService {
     public SyncResultResponse syncSchedule(UUID scheduleId) {
         MedicationSchedule schedule = scheduleRepository.findById(scheduleId)
                 .orElseThrow(() -> new NotFoundException("Medication schedule not found: " + scheduleId));
+        return syncLoadedSchedule(schedule, schedule.getStatus(), schedule.getVersion());
+    }
 
+    @Transactional
+    public SyncResultResponse syncDeletion(UUID scheduleId) {
+        MedicationSchedule schedule = scheduleRepository.findById(scheduleId).orElse(null);
+        if (schedule == null) {
+            return new SyncResultResponse(scheduleId, null, "SKIPPED", List.of());
+        }
+        return syncLoadedSchedule(schedule, "DELETED", schedule.getVersion() + 1);
+    }
+
+    private SyncResultResponse syncLoadedSchedule(MedicationSchedule schedule,
+                                                  String statusOverride,
+                                                  int version) {
+        UUID scheduleId = schedule.getId();
         if (!hardwareChannel.isEnabled()) {
             log.info("Bỏ qua đồng bộ phần cứng cho lịch {} vì đang ở chế độ software-only", scheduleId);
-            return new SyncResultResponse(scheduleId, schedule.getVersion(), "SKIPPED_SOFTWARE_ONLY", List.of());
+            return new SyncResultResponse(scheduleId, version, "SKIPPED_SOFTWARE_ONLY", List.of());
         }
 
-        Map<String, Object> payload = buildPayload(schedule);
+        Map<String, Object> payload = buildPayload(schedule, statusOverride, version);
 
-        // Lấy các phòng trong nhà của người già.
         List<UUID> roomIds = homeRepository.findByElderlyId(schedule.getElderlyId())
                 .map(home -> roomRepository.findByHomeId(home.getId()).stream().map(Room::getId).toList())
                 .orElse(List.of());
 
-        List<SyncResultResponse.DeviceSyncResult> results = new ArrayList<>();
+        List<DeviceServiceClient.DeviceDto> roomDevices = new ArrayList<>();
         for (UUID roomId : roomIds) {
-            for (DeviceServiceClient.DeviceDto device : deviceServiceClient.getDevicesByRoom(roomId)) {
-                results.add(syncDevice(schedule, device, payload));
+            roomDevices.addAll(deviceServiceClient.getDevicesByRoom(roomId));
+        }
+        List<DeviceServiceClient.DeviceDto> targets = selectReminderDevices(roomDevices);
+
+        Map<UUID, DeviceServiceClient.DeviceDto> uniqueTargets = new LinkedHashMap<>();
+        for (DeviceServiceClient.DeviceDto device : targets) {
+            if (device != null && device.id() != null) {
+                uniqueTargets.putIfAbsent(device.id(), device);
             }
         }
 
+        List<SyncResultResponse.DeviceSyncResult> results = new ArrayList<>();
+        for (DeviceServiceClient.DeviceDto device : uniqueTargets.values()) {
+            results.add(syncDevice(schedule, device, payload, version));
+        }
+
         String overall = resolveOverallStatus(results);
-        log.info("Đồng bộ lịch {} (version {}) tới {} thiết bị: {}", scheduleId, schedule.getVersion(), results.size(), overall);
-        return new SyncResultResponse(scheduleId, schedule.getVersion(), overall, results);
+        log.info("Đồng bộ lịch {} (version {}, status={}) tới {} thiết bị: {}",
+                scheduleId, version, statusOverride, results.size(), overall);
+        return new SyncResultResponse(scheduleId, version, overall, results);
+    }
+
+    private List<DeviceServiceClient.DeviceDto> selectReminderDevices(List<DeviceServiceClient.DeviceDto> devices) {
+        List<DeviceServiceClient.DeviceDto> candidates = devices.stream()
+                .filter(this::isReminderCandidate)
+                .toList();
+        return candidates.isEmpty() ? devices : candidates;
+    }
+
+    private boolean isReminderCandidate(DeviceServiceClient.DeviceDto device) {
+        if (device == null) {
+            return false;
+        }
+        String type = device.deviceType() == null ? "" : device.deviceType().trim().toUpperCase(Locale.ROOT);
+        String hardwareId = device.hardwareId() == null ? "" : device.hardwareId().trim().toUpperCase(Locale.ROOT);
+        if (type.contains("REMINDER") || type.contains("MEDICATION") || type.contains("MED")) {
+            return true;
+        }
+        if (hardwareId.contains("REMINDER") || hardwareId.contains("MEDICATION")) {
+            return true;
+        }
+        return !type.contains("CSI");
     }
 
     private SyncResultResponse.DeviceSyncResult syncDevice(MedicationSchedule schedule,
                                                           DeviceServiceClient.DeviceDto device,
-                                                          Map<String, Object> payload) {
+                                                          Map<String, Object> payload,
+                                                          int version) {
         MedicationHardwareChannel.ChannelDispatchResult dispatch =
                 hardwareChannel.dispatchSchedule(device.thingsboardDeviceId(), payload);
-        upsertSyncRecord(schedule.getId(), device.id(), schedule.getVersion(), dispatch.status(), dispatch.message());
+        upsertSyncRecord(schedule.getId(), device.id(), version, dispatch.status(), dispatch.message());
         return new SyncResultResponse.DeviceSyncResult(device.id(), device.thingsboardDeviceId(), dispatch.status(), dispatch.message());
     }
 
@@ -116,17 +166,23 @@ public class MedicationSyncService {
         return "PARTIAL";
     }
 
-    private Map<String, Object> buildPayload(MedicationSchedule schedule) {
-        List<Map<String, Object>> reminders = reminderRepository.findByScheduleId(schedule.getId()).stream()
-                .map(ReminderResponse::from)
-                .map(this::reminderPayload)
-                .toList();
+    private Map<String, Object> buildPayload(MedicationSchedule schedule, String status, int version) {
+        List<Map<String, Object>> reminders = "DELETED".equalsIgnoreCase(status)
+                ? List.of()
+                : reminderRepository.findByScheduleId(schedule.getId()).stream()
+                        .map(ReminderResponse::from)
+                        .map(this::reminderPayload)
+                        .toList();
 
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("scheduleId", schedule.getId());
-        payload.put("version", schedule.getVersion());
+        payload.put("version", version);
+        payload.put("status", status);
         payload.put("medicineName", schedule.getMedicineName());
         payload.put("dosage", schedule.getDosage());
+        payload.put("instructions", schedule.getInstructions());
+        payload.put("startDate", schedule.getStartDate() != null ? schedule.getStartDate().toString() : null);
+        payload.put("endDate", schedule.getEndDate() != null ? schedule.getEndDate().toString() : null);
         payload.put("timezone", schedule.getTimezone());
         payload.put("reminders", reminders);
         return payload;

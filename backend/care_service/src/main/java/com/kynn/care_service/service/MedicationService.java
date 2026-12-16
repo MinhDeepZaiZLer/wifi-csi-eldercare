@@ -37,6 +37,7 @@ public class MedicationService {
     private final MedicationReminderRepository reminderRepository;
     private final MedicationLogRepository logRepository;
     private final ElderlyProfileRepository elderlyProfileRepository;
+    private final MedicationSyncService medicationSyncService;
 
     @Transactional
     public MedicationScheduleResponse create(UUID elderlyId, MedicationScheduleRequest request) {
@@ -56,6 +57,7 @@ public class MedicationService {
                 .build();
         schedule = scheduleRepository.save(schedule);
         saveReminders(schedule.getId(), request.reminders());
+        medicationSyncService.syncSchedule(schedule.getId());
         return toResponse(schedule);
     }
 
@@ -96,12 +98,14 @@ public class MedicationService {
             reminderRepository.deleteByScheduleId(scheduleId);
             saveReminders(scheduleId, request.reminders());
         }
+        medicationSyncService.syncSchedule(scheduleId);
         return toResponse(schedule);
     }
 
     @Transactional
     public void delete(UUID scheduleId) {
         MedicationSchedule schedule = getEntity(scheduleId);
+        medicationSyncService.syncDeletion(scheduleId);
         // reminders/logs/syncs tự xóa theo ON DELETE CASCADE ở DB.
         scheduleRepository.delete(schedule);
     }

@@ -89,6 +89,12 @@ spring:
                 - RewritePath=/v3/api-docs/notification, /v3/api-docs
 
             # Thu tu quan trong: route cu the phai dat truoc route tong quat
+            - id: thingsboard-medication-confirmation-webhook
+              uri: lb://care-service
+              predicates:
+                - Path=/internal/integrations/thingsboard/medication-confirmations
+              filters:
+                - PreserveHostHeader
             - id: thingsboard-monitoring-webhooks
               uri: lb://monitoring-service
               predicates:
