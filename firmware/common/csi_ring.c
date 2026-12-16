@@ -4,7 +4,7 @@
 
 #include "freertos/ringbuf.h"
 
-#define CSI_RING_ITEMS 64
+#define CSI_RING_ITEMS 512
 
 static RingbufHandle_t s_rb;
 static volatile uint32_t s_pushed;

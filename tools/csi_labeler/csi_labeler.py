@@ -54,7 +54,7 @@ LABELS = [
     ("empty", "Không người", "#546e7a"),
     ("walk", "Đi bộ", "#1e88e5"),
     ("sit", "Ngồi", "#43a047"),
-    ("stand", "Đứng", "#00897b"),
+    ("get_up", "Đứng dậy", "#00897b"),
     ("lie", "Nằm", "#8e24aa"),
     ("fall", "Té ngã", "#e53935"),
 ]
@@ -502,7 +502,7 @@ class MainWindow(QtWidgets.QMainWindow):
         # Help
         help_text = (
             "Quy trình gợi ý (mỗi trial 30-60 s, lặp >= 5 lần):\n"
-            "  empty -> walk -> sit -> stand -> lie -> fall\n"
+            "  empty -> walk -> sit -> get_up -> lie -> fall\n"
             "- Té ngã: CHỈ mô phỏng trên đệm mềm, có người hỗ trợ.\n"
             "- Giữ 2 board cố định, cách >1 m, cùng phòng, kênh 11.\n"
             "- Đổi người/phòng -> sửa ô thông tin trước khi START.\n"

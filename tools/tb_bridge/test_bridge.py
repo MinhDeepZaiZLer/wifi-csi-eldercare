@@ -28,11 +28,11 @@ def make_args(**overrides):
 
 BASE = {
     "rssi": -42.0,
-    "pps": 73.0,
+    "pps": 50.0,
     "motion": 0.03,
     "presence": 1,
     "state": "walk",
-    "csi_len": 384,
+    "csi_len": 128,
     "fall": 0,
     "score": 0.0,
 }

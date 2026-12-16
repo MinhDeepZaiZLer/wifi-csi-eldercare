@@ -150,7 +150,7 @@ def build_parser():
     parser.add_argument(
         "--baud", type=int, default=int(os.getenv("SERIAL_BAUD", "921600"))
     )
-    parser.add_argument("--host", default=os.getenv("TB_HOST", "thingsboard.cloud"))
+    parser.add_argument("--host", default=os.getenv("TB_HOST", "mqtt.eu.thingsboard.cloud"))
     parser.add_argument(
         "--mqtt-port", type=int, default=int(os.getenv("TB_MQTT_PORT", "1883"))
     )

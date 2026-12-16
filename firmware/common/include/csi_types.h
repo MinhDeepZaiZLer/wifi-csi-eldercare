@@ -5,9 +5,11 @@
 
 #include "esp_wifi_types.h"
 
-#define CSI_MAX_LEN 384
+#define CSI_MAX_LEN 128
 #define CSI_MAX_SUBCARRIERS (CSI_MAX_LEN / 2)
-#define CSI_WINDOW_PACKETS 250
+#define CSI_MODEL_SUBCARRIERS 52
+#define CSI_WINDOW_PACKETS 100
+#define CSI_MODEL_CLASSES 5
 #define CSI_TB_VERSION "0.1.0"
 
 typedef struct {

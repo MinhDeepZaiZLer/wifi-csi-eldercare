@@ -6,10 +6,14 @@ choice LINK_MODE
     help
         UART mode prints CSI_DATA CSV plus INFER JSON for the PC bridge.
         WiFi mode publishes features directly to ThingsBoard over MQTT.
+        Simulator mode skips CSI/ESP-NOW and publishes simulated AI results
+        to ThingsBoard Cloud.
     config LINK_MODE_UART
         bool "UART (PC bridge)"
     config LINK_MODE_WIFI_MQTT
         bool "WiFi + ThingsBoard MQTT"
+    config LINK_MODE_TB_SIM
+        bool "WiFi + ThingsBoard simulator (no CSI)"
 endchoice
 
 config UART_CSV_ENABLE
@@ -27,12 +31,16 @@ config CSI_CHANNEL
 
 config INFER_PERIOD_MS
     int "Inference period (ms)"
-    default 1000
+    default 2000
     range 200 10000
 
 config TB_HOST
-    string "ThingsBoard host"
-    default "thingsboard.cloud"
+    string "ThingsBoard host (MQTT broker)"
+    default "mqtt.eu.thingsboard.cloud"
+    help
+        MQTT broker for ThingsBoard Cloud EU. The Web UI is
+        https://eu.thingsboard.cloud but devices must connect to
+        mqtt.eu.thingsboard.cloud on port 8883 (TLS) or 1883.
 
 config TB_PORT
     int "ThingsBoard MQTT port"
@@ -67,5 +75,13 @@ config WIFI_SSID
 config WIFI_PASSWORD
     string "WiFi password"
     default ""
+
+config WIFALL_TFLM_ARENA_KB
+    int "TFLM tensor arena (KB, PSRAM)"
+    default 4096
+    range 512 7168
+    help
+        Arena cấp phát trong PSRAM cho WiFall ResNet18 int8. Tăng nếu
+        AllocateTensors() thất bại; giảm nếu PSRAM không đủ.
 
 endmenu
