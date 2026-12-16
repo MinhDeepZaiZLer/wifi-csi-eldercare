@@ -22,7 +22,7 @@ ESP32-S3 TX (COM7) --ESP-NOW--> ESP32-S3 RX (COM11)
 
 | Path | Contents |
 | --- | --- |
-| `firmware/common` | CSI ring buffer, features, inference stub, MQTT client |
+| `firmware/common` | CSI ring buffer, features, TFLM inference, MQTT client |
 | `firmware/esp32-csi-node` | RX firmware: CSI capture, 2 s inference, UART/MQTT |
 | `firmware/esp32-csi-sender` | TX firmware: ESP-NOW frame source |
 | `tools/csi_labeler` | GUI recorder for labelled CSI trials |
@@ -96,6 +96,7 @@ Data collection: `docs/data/collection-protocol.md`.
 
 ## Notes
 
-- Never commit `.env`, `sdkconfig`, tokens, datasets, or model binaries.
+- Never commit `.env`, `sdkconfig`, tokens, datasets, or training outputs.
+  The deployment model `firmware/common/model_wifall.tflite` is embedded by the build.
 - Fall trials are simulated only on a soft mat with an assistant present.
 - ThingsBoard free tier: 5 devices, 1M data points/month, 30-day retention.
