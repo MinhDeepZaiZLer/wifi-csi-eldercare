@@ -38,6 +38,12 @@ public class ThingsBoardClient {
         String authorization = normalizeBearer(jwtToken);
         if (authorization != null) {
             builder.defaultHeader(HttpHeaders.AUTHORIZATION, authorization);
+        } else if (apiKey != null && !apiKey.isBlank()) {
+            String key = apiKey.trim();
+            if (!key.regionMatches(true, 0, "ApiKey ", 0, 7)) {
+                key = "ApiKey " + key;
+            }
+            builder.defaultHeader("X-Authorization", key);
         }
         this.restClient = builder.build();
     }

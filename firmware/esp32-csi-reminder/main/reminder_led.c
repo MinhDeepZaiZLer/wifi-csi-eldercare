@@ -48,6 +48,15 @@ void reminder_led_trigger(uint32_t times, uint32_t interval_ms)
              (unsigned long)times, (unsigned long)interval_ms);
 }
 
+void reminder_led_stop(void)
+{
+    s_active = false;
+    s_times_left = 0;
+    s_state = false;
+    led_level(false);
+    ESP_LOGI(TAG, "reminder stopped");
+}
+
 static void led_task(void *arg)
 {
     (void)arg;

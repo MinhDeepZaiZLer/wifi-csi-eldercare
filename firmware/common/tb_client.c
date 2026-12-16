@@ -11,17 +11,41 @@
 
 static const char *TAG = "tb_client";
 
+static void copy_str(char *dst, size_t dst_size, const char *src)
+{
+    if (!dst || dst_size == 0) {
+        return;
+    }
+    if (!src) {
+        dst[0] = '\0';
+        return;
+    }
+    size_t n = strlen(src);
+    if (n >= dst_size) {
+        n = dst_size - 1;
+    }
+    memcpy(dst, src, n);
+    dst[n] = '\0';
+}
+
+#define TB_RX_MAX 1024
+#define TB_TOPIC_MAX 160
+
 static esp_mqtt_client_handle_t s_client;
 static volatile bool s_connected;
 static tb_rpc_handler_t g_rpc_handler = NULL;
 static char g_last_request_id[64] = {0};
+static char s_rx_topic[TB_TOPIC_MAX];
+static char s_rx_buf[TB_RX_MAX];
+static size_t s_rx_len;
+static char s_rpc_params[TB_RX_MAX];
 
-static void publish_json(const char *topic, const char *json, int retain)
+static bool publish_json(const char *topic, const char *json, int retain)
 {
     if (!s_client || !s_connected || !json) {
-        return;
+        return false;
     }
-    esp_mqtt_client_publish(s_client, topic, json, 0, 1, retain);
+    return esp_mqtt_client_publish(s_client, topic, json, 0, 1, retain) >= 0;
 }
 
 static void mqtt_event_handler(void *args, esp_event_base_t base, int32_t event_id, void *event_data)
@@ -53,54 +77,74 @@ static void mqtt_event_handler(void *args, esp_event_base_t base, int32_t event_
         break;
     case MQTT_EVENT_DATA: {
         esp_mqtt_event_t *d = event_data;
-        char topic[160];
-        char data[320];
-        size_t tlen = d->topic_len < sizeof(topic) - 1 ? d->topic_len : sizeof(topic) - 1;
-        memcpy(topic, d->topic, tlen);
-        topic[tlen] = 0;
-        size_t dlen = d->data_len < sizeof(data) - 1 ? d->data_len : sizeof(data) - 1;
-        memcpy(data, d->data, dlen);
-        data[dlen] = 0;
-
-        if (strncmp(topic, "v1/devices/me/rpc/request/", 26) == 0) {
-            const char *rest = topic + 26;
-            char request_id[64] = {0};
-            char method[64] = {0};
-            const char *slash = strchr(rest, '/');
-            if (slash) {
-                size_t n = (size_t)(slash - rest);
-                if (n >= sizeof(request_id)) n = sizeof(request_id) - 1;
-                memcpy(request_id, rest, n);
-            } else {
-                strncpy(request_id, rest, sizeof(request_id) - 1);
+        if (d->current_data_offset == 0) {
+            size_t tlen = d->topic_len < sizeof(s_rx_topic) - 1
+                              ? (size_t)d->topic_len
+                              : sizeof(s_rx_topic) - 1;
+            if (d->topic && tlen > 0) {
+                memcpy(s_rx_topic, d->topic, tlen);
             }
-
-            cJSON *obj = cJSON_ParseWithLength(data, dlen);
-            if (obj) {
-                cJSON *m = cJSON_GetObjectItem(obj, "method");
-                if (m && m->valuestring) {
-                    strncpy(method, m->valuestring, sizeof(method) - 1);
-                }
-                cJSON *p = cJSON_GetObjectItem(obj, "params");
-                if (p) {
-                    char *ps = cJSON_PrintUnformatted(p);
-                    if (ps) {
-                        strncpy(data, ps, sizeof(data) - 1);
-                        cJSON_free(ps);
-                    }
-                }
-                cJSON_Delete(obj);
-            }
-
-            char resp[256] = {0};
-            if (g_rpc_handler) {
-                g_rpc_handler(method, data, resp, sizeof(resp));
-            }
-            strncpy(g_last_request_id, request_id, sizeof(g_last_request_id) - 1);
-            if (request_id[0]) {
-                tb_client_publish_rpc_response(request_id, true, resp);
-            }
+            s_rx_topic[tlen] = '\0';
+            s_rx_len = 0;
         }
+        int total_len = d->total_data_len > 0 ? d->total_data_len : d->data_len;
+        if (s_rx_len + (size_t)d->data_len >= TB_RX_MAX) {
+            ESP_LOGW(TAG, "incoming MQTT message too large (%d bytes)", total_len);
+            s_rx_len = 0;
+            break;
+        }
+        if (d->data && d->data_len > 0) {
+            memcpy(s_rx_buf + s_rx_len, d->data, d->data_len);
+            s_rx_len += (size_t)d->data_len;
+            s_rx_buf[s_rx_len] = '\0';
+        }
+        if ((int)s_rx_len < total_len) {
+            break;
+        }
+
+        if (strncmp(s_rx_topic, "v1/devices/me/rpc/request/", 26) != 0) {
+            s_rx_len = 0;
+            break;
+        }
+        const char *rest = s_rx_topic + 26;
+        char request_id[64] = {0};
+        char method[64] = {0};
+        const char *slash = strchr(rest, '/');
+        if (slash) {
+            size_t n = (size_t)(slash - rest);
+            if (n >= sizeof(request_id)) n = sizeof(request_id) - 1;
+            memcpy(request_id, rest, n);
+        } else {
+            copy_str(request_id, sizeof(request_id), rest);
+        }
+
+        s_rpc_params[0] = '\0';
+        cJSON *obj = cJSON_ParseWithLength(s_rx_buf, s_rx_len);
+        if (obj) {
+            cJSON *m = cJSON_GetObjectItem(obj, "method");
+            if (m && m->valuestring) {
+                copy_str(method, sizeof(method), m->valuestring);
+            }
+            cJSON *p = cJSON_GetObjectItem(obj, "params");
+            if (p) {
+                char *ps = cJSON_PrintUnformatted(p);
+                if (ps) {
+                    copy_str(s_rpc_params, sizeof(s_rpc_params), ps);
+                    cJSON_free(ps);
+                }
+            }
+            cJSON_Delete(obj);
+        }
+
+        char resp[384] = {0};
+        if (g_rpc_handler) {
+            g_rpc_handler(method, s_rpc_params, resp, sizeof(resp));
+        }
+        copy_str(g_last_request_id, sizeof(g_last_request_id), request_id);
+        if (request_id[0]) {
+            tb_client_publish_rpc_response(request_id, true, resp);
+        }
+        s_rx_len = 0;
         break;
     }
     default:
@@ -128,6 +172,7 @@ bool tb_client_start(void)
     cfg.credentials.authentication.password = "";
     cfg.session.keepalive = 60;
     cfg.network.reconnect_timeout_ms = 5000;
+    cfg.buffer.size = 2048;
 #if CONFIG_TB_TLS
     cfg.broker.verification.crt_bundle_attach = esp_crt_bundle_attach;
 #endif
@@ -222,4 +267,12 @@ bool tb_client_publish_rpc_response(const char *request_id, bool success, const 
     snprintf(topic, sizeof(topic), "v1/devices/me/rpc/response/%s", request_id);
     const char *body = json ? json : (success ? "{\"ok\":true}" : "{\"ok\":false}");
     return esp_mqtt_client_publish(s_client, topic, body, 0, 1, 0) >= 0;
+}
+
+bool tb_client_publish_telemetry_json(const char *json)
+{
+    if (!json) {
+        return false;
+    }
+    return publish_json("v1/devices/me/telemetry", json, 0);
 }

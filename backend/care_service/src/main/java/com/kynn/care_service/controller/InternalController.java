@@ -16,13 +16,19 @@ import com.kynn.care_service.service.HomeService;
 import com.kynn.care_service.service.MedicationService;
 import com.kynn.care_service.service.RoomService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.List;
 import java.util.UUID;
 
@@ -37,6 +43,9 @@ public class InternalController {
     private final RoomService roomService;
     private final CareRelationshipService careRelationshipService;
     private final MedicationService medicationService;
+
+    @Value("${app.integration.webhook-secret:}")
+    private String webhookSecret;
 
     @GetMapping("/elderly/{elderlyId}")
     public ElderlyContextResponse elderlyContext(@PathVariable UUID elderlyId) {
@@ -59,9 +68,24 @@ public class InternalController {
         return careRelationshipService.listCaregiverInfo(elderlyId);
     }
 
-    /** Webhook từ ThingsBoard Rule Engine — luôn trả 200 (idempotent). */
+    /** Webhook từ ThingsBoard Rule Engine - idempotent. */
     @PostMapping("/integrations/thingsboard/medication-confirmations")
-    public MedicationLogResponse thingsboardConfirmation(@RequestBody ThingsBoardConfirmationRequest request) {
+    public MedicationLogResponse thingsboardConfirmation(
+            @RequestHeader(value = "X-Webhook-Secret", required = false) String providedSecret,
+            @RequestBody ThingsBoardConfirmationRequest request) {
+        verifyWebhookSecret(providedSecret);
         return medicationService.handleConfirmation(request);
+    }
+
+    private void verifyWebhookSecret(String providedSecret) {
+        if (webhookSecret == null
+                || webhookSecret.isBlank()
+                || providedSecret == null
+                || !MessageDigest.isEqual(
+                        webhookSecret.getBytes(StandardCharsets.UTF_8),
+                        providedSecret.getBytes(StandardCharsets.UTF_8))) {
+            throw new ResponseStatusException(
+                    HttpStatus.UNAUTHORIZED, "Invalid webhook secret or server secret is not configured");
+        }
     }
 }

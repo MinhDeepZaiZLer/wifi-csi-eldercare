@@ -36,6 +36,6 @@ public class DeviceServiceClient {
     }
 
     /** Thiết bị rút gọn nhận từ device-service. */
-    public record DeviceDto(UUID id, UUID thingsboardDeviceId, String hardwareId) {
+    public record DeviceDto(UUID id, UUID thingsboardDeviceId, String hardwareId, String deviceType) {
     }
 }

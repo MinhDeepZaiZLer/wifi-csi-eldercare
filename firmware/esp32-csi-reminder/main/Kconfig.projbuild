@@ -57,4 +57,26 @@ config REMINDER_BLINK_MS
     default 250
     range 50 5000
 
+config REMINDER_TRIGGER_GRACE_S
+    int "Trigger grace window (seconds)"
+    default 300
+    range 30 3600
+    help
+        Reminder fires if the current time is within this window after the
+        scheduled time.
+
+config REMINDER_CONFIRM_GPIO
+    int "Confirm button GPIO (-1 to disable)"
+    default 0
+    range -1 48
+    help
+        Button pressed during an active reminder to confirm TAKEN.
+        GPIO0 is the onboard BOOT button on most ESP32-S3 boards.
+        Set to -1 to disable physical confirmation.
+
+config REMINDER_CONFIRM_ACTIVE_LEVEL
+    int "Confirm button active level"
+    default 0
+    range 0 1
+
 endmenu
