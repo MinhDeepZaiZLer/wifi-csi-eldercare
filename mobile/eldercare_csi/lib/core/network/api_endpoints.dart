@@ -22,8 +22,10 @@ class ApiEndpoints {
       '/api/v1/elderly/$elderlyId/care-relationships';
   static String elderlyCaregivers(String elderlyId) =>
       '/api/v1/elderly/$elderlyId/caregivers';
-  static String elderlyHome(String elderlyId) => '/api/v1/elderly/$elderlyId/home';
-  static String elderlyRooms(String elderlyId) => '/api/v1/elderly/$elderlyId/rooms';
+  static String elderlyHome(String elderlyId) =>
+      '/api/v1/elderly/$elderlyId/home';
+  static String elderlyRooms(String elderlyId) =>
+      '/api/v1/elderly/$elderlyId/rooms';
 
   // Care Service - Rooms
   static String homeRooms(String homeId) => '/api/v1/homes/$homeId/rooms';
@@ -50,11 +52,13 @@ class ApiEndpoints {
   // Device Service
   static const String devices = '/api/v1/devices';
   static String deviceById(String id) => '/api/v1/devices/$id';
-  static String assignDeviceRoom(String id) => '/api/v1/devices/$id/assign-room';
+  static String assignDeviceRoom(String id) =>
+      '/api/v1/devices/$id/assign-room';
   static String unassignDevice(String id) => '/api/v1/devices/$id/unassign';
   static String provisionThingsBoard(String id) =>
       '/api/v1/devices/$id/provision-thingsboard';
-  static String deviceAssignments(String id) => '/api/v1/devices/$id/assignments';
+  static String deviceAssignments(String id) =>
+      '/api/v1/devices/$id/assignments';
   static String roomDevices(String roomId) => '/api/v1/rooms/$roomId/devices';
 
   // Monitoring Service
@@ -65,6 +69,8 @@ class ApiEndpoints {
       '/api/v1/elderly/$elderlyId/activities';
   static String elderlyDeviceStates(String elderlyId) =>
       '/api/v1/elderly/$elderlyId/devices/states';
+  static String elderlyMonitoringStream(String elderlyId) =>
+      '/api/v1/elderly/$elderlyId/monitoring/stream';
 
   // Event Service
   static String elderlyEvents(String elderlyId) =>
@@ -73,7 +79,8 @@ class ApiEndpoints {
   static String confirmEvent(String id) => '/api/v1/events/$id/confirm';
   static String falseAlarmEvent(String id) => '/api/v1/events/$id/false-alarm';
   static String resolveEvent(String id) => '/api/v1/events/$id/resolve';
-  static String elderlySos(String elderlyId) => '/api/v1/elderly/$elderlyId/sos';
+  static String elderlySos(String elderlyId) =>
+      '/api/v1/elderly/$elderlyId/sos';
   static String resolveSos(String id) => '/api/v1/sos/$id/resolve';
 
   // Notification Service

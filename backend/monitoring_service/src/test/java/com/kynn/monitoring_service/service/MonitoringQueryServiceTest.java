@@ -70,4 +70,24 @@ class MonitoringQueryServiceTest {
         assertEquals("WALKING", result.getFirst().activity());
         assertEquals("ONLINE", result.getFirst().onlineStatus());
     }
+
+    @Test
+    void getElderlyDeviceStates_returnsOfflineForAssignedDeviceWithoutTelemetry() {
+        UUID elderlyId = UUID.randomUUID();
+        UUID roomId = UUID.randomUUID();
+        UUID deviceId = UUID.randomUUID();
+
+        when(careServiceClient.getElderlyContext(elderlyId)).thenReturn(
+                new CareServiceClient.ElderlyContextDto(
+                        null, null, List.of(new CareServiceClient.RoomDto(roomId, UUID.randomUUID(), "Bedroom"))));
+        when(deviceServiceClient.getDevicesByRoom(roomId)).thenReturn(
+                List.of(new DeviceServiceClient.DeviceDto(deviceId, "ESP32-02", null, "Sensor", "ESP32_CSI", "ACTIVE")));
+        when(latestStateRepository.findByDeviceIdIn(List.of(deviceId))).thenReturn(List.of());
+
+        List<DeviceStateResponse> result = queryService.getElderlyDeviceStates(elderlyId);
+
+        assertEquals(1, result.size());
+        assertEquals(deviceId, result.getFirst().deviceId());
+        assertEquals("OFFLINE", result.getFirst().onlineStatus());
+    }
 }

@@ -6,13 +6,16 @@ import '../../data/repositories/medication_repository_impl.dart';
 import '../../domain/entities/medication_entities.dart';
 import '../../domain/repositories/medication_repository.dart';
 
-final medicationRemoteDataSourceProvider =
-    Provider<MedicationRemoteDataSource>((ref) {
-  return MedicationRemoteDataSource(ref.watch(dioClientProvider).dio);
-});
+final medicationRemoteDataSourceProvider = Provider<MedicationRemoteDataSource>(
+  (ref) {
+    return MedicationRemoteDataSource(ref.watch(dioClientProvider).dio);
+  },
+);
 
 final medicationRepositoryProvider = Provider<MedicationRepository>((ref) {
-  return MedicationRepositoryImpl(ref.watch(medicationRemoteDataSourceProvider));
+  return MedicationRepositoryImpl(
+    ref.watch(medicationRemoteDataSourceProvider),
+  );
 });
 
 class MedicationState {
@@ -63,10 +66,7 @@ class MedicationNotifier extends StateNotifier<MedicationState> {
       success: (s) => schedules = s,
       failure: (f) => err = f.message,
     );
-    logsRes.when(
-      success: (l) => logs = l,
-      failure: (f) => err ??= f.message,
-    );
+    logsRes.when(success: (l) => logs = l, failure: (f) => err ??= f.message);
 
     state = state.copyWith(
       isLoading: false,
@@ -92,6 +92,38 @@ class MedicationNotifier extends StateNotifier<MedicationState> {
       instructions: instructions,
       startDate: startDate,
       endDate: endDate,
+      reminders: reminders,
+    );
+    return res.when(
+      success: (_) async {
+        await load(elderlyId);
+        return null;
+      },
+      failure: (f) => f.message,
+    );
+  }
+
+  Future<String?> updateSchedule({
+    required String scheduleId,
+    required String elderlyId,
+    required String medicineName,
+    String? dosage,
+    String? instructions,
+    required String startDate,
+    String? endDate,
+    String? timezone,
+    required String status,
+    required List<ReminderInput> reminders,
+  }) async {
+    final res = await _repo.updateSchedule(
+      scheduleId: scheduleId,
+      medicineName: medicineName,
+      dosage: dosage,
+      instructions: instructions,
+      startDate: startDate,
+      endDate: endDate,
+      timezone: timezone,
+      status: status,
       reminders: reminders,
     );
     return res.when(
@@ -146,6 +178,7 @@ class MedicationNotifier extends StateNotifier<MedicationState> {
       failure: (f) => f.message,
     );
   }
+
   void reset() {
     state = const MedicationState();
   }
@@ -153,11 +186,13 @@ class MedicationNotifier extends StateNotifier<MedicationState> {
 
 final medicationProvider =
     StateNotifierProvider<MedicationNotifier, MedicationState>((ref) {
-  final notifier = MedicationNotifier(ref.watch(medicationRepositoryProvider));
-  ref.listen<String?>(authProvider.select((s) => s.user?.id), (prev, next) {
-    if (prev != next) {
-      notifier.reset();
-    }
-  });
-  return notifier;
-});
+      final notifier = MedicationNotifier(
+        ref.watch(medicationRepositoryProvider),
+      );
+      ref.listen<String?>(authProvider.select((s) => s.user?.id), (prev, next) {
+        if (prev != next) {
+          notifier.reset();
+        }
+      });
+      return notifier;
+    });

@@ -8,7 +8,9 @@ class MedicationRemoteDataSource {
   MedicationRemoteDataSource(this._dio);
 
   Future<List<MedicationScheduleModel>> getSchedules(String elderlyId) async {
-    final res = await _dio.get(ApiEndpoints.elderlyMedicationSchedules(elderlyId));
+    final res = await _dio.get(
+      ApiEndpoints.elderlyMedicationSchedules(elderlyId),
+    );
     final list = res.data as List<dynamic>;
     return list
         .map((e) => MedicationScheduleModel.fromJson(e as Map<String, dynamic>))
@@ -36,6 +38,33 @@ class MedicationRemoteDataSource {
         if (endDate != null && endDate.isNotEmpty) 'endDate': endDate,
         'timezone': timezone,
         'reminders': reminders.map((e) => e.toJson()).toList(),
+      },
+    );
+    return MedicationScheduleModel.fromJson(res.data as Map<String, dynamic>);
+  }
+
+  Future<MedicationScheduleModel> updateSchedule({
+    required String scheduleId,
+    required String medicineName,
+    String? dosage,
+    String? instructions,
+    required String startDate,
+    String? endDate,
+    String? timezone,
+    required String status,
+    required List<ReminderInput> reminders,
+  }) async {
+    final res = await _dio.put(
+      ApiEndpoints.medicationScheduleById(scheduleId),
+      data: {
+        'medicineName': medicineName,
+        'dosage': dosage,
+        'instructions': instructions,
+        'startDate': startDate,
+        'endDate': endDate,
+        'timezone': timezone,
+        'status': status,
+        'reminders': reminders.map((reminder) => reminder.toJson()).toList(),
       },
     );
     return MedicationScheduleModel.fromJson(res.data as Map<String, dynamic>);

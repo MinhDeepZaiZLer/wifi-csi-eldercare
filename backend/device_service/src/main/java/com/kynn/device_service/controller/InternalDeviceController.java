@@ -31,6 +31,11 @@ public class InternalDeviceController {
         return deviceService.getDeviceByThingsboardId(thingsboardDeviceId);
     }
 
+    @GetMapping("/devices/by-hardware/{hardwareId}")
+    public DeviceResponse getByHardwareId(@PathVariable String hardwareId) {
+        return deviceService.getDeviceByHardwareId(hardwareId);
+    }
+
     /** Danh sach thiet bi trong phong (Care Service dung de dong bo lich thuoc). */
     @GetMapping("/rooms/{roomId}/devices")
     public List<RoomDeviceResponse> getRoomDevices(@PathVariable UUID roomId) {

@@ -13,10 +13,10 @@ class ReminderInput {
   });
 
   Map<String, dynamic> toJson() => {
-        'time': time,
-        'repeatRule': repeatRule,
-        'enabled': enabled,
-      };
+    'time': time,
+    'repeatRule': repeatRule,
+    'enabled': enabled,
+  };
 }
 
 abstract class MedicationRepository {
@@ -30,6 +30,18 @@ abstract class MedicationRepository {
     required String startDate,
     String? endDate,
     String timezone = 'Asia/Ho_Chi_Minh',
+    required List<ReminderInput> reminders,
+  });
+
+  Future<Result<MedicationScheduleEntity>> updateSchedule({
+    required String scheduleId,
+    required String medicineName,
+    String? dosage,
+    String? instructions,
+    required String startDate,
+    String? endDate,
+    String? timezone,
+    required String status,
     required List<ReminderInput> reminders,
   });
 

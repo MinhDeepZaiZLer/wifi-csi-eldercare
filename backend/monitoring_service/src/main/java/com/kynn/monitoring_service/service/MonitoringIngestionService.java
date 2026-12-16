@@ -26,7 +26,8 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class MonitoringIngestionService {
 
-    private static final Set<String> VALID_ACTIVITIES = Set.of("SITTING", "STANDING", "WALKING", "LYING", "FALL");
+    private static final Set<String> VALID_ACTIVITIES =
+            Set.of("NORMAL", "SITTING", "STANDING", "WALKING", "LYING", "FALL");
     private static final Set<String> VALID_STATUSES = Set.of("ONLINE", "OFFLINE");
 
     private final DeviceLatestStateRepository latestStateRepository;
@@ -35,6 +36,7 @@ public class MonitoringIngestionService {
     private final IntegrationMessageRepository integrationMessageRepository;
     private final DeviceServiceClient deviceServiceClient;
     private final EventServiceClient eventServiceClient;
+    private final MonitoringRealtimeService realtimeService;
 
     @Transactional
     public WebhookAckResponse ingestTelemetry(ThingsBoardTelemetryRequest request) {
@@ -44,7 +46,7 @@ public class MonitoringIngestionService {
             return new WebhookAckResponse(msg.getMessageId(), msg.getDeviceId(), "DUPLICATE", msg.getProcessedAt());
         }
 
-        UUID internalDeviceId = resolveDeviceId(request.deviceId());
+        UUID internalDeviceId = resolveDeviceId(request.deviceId(), request.hardwareId());
         Instant now = Instant.now();
         Instant occurredAt = request.occurredAt() != null ? request.occurredAt() : now;
         String eventType = request.eventType().trim().toUpperCase();
@@ -60,7 +62,8 @@ public class MonitoringIngestionService {
         if (internalDeviceId == null) {
             logMsg.setProcessingStatus("FAILED");
             logMsg.setProcessedAt(now);
-            logMsg.setErrorMessage("Device not found for thingsboardDeviceId=" + request.deviceId());
+            logMsg.setErrorMessage("Device not found for thingsboardDeviceId=" + request.deviceId()
+                    + ", hardwareId=" + request.hardwareId());
             integrationMessageRepository.save(logMsg);
             return new WebhookAckResponse(request.messageId(), null, "FAILED", now);
         }
@@ -71,11 +74,10 @@ public class MonitoringIngestionService {
         if ("HEARTBEAT".equals(eventType)) {
             state.setLastHeartbeatAt(occurredAt);
             state.setLastSeenAt(occurredAt);
-            if (state.getOnlineStatus() == null) {
-                state.setOnlineStatus("ONLINE");
-            }
+            updateOnlineStatus(state, "ONLINE", occurredAt, now, request.messageId());
             state.setUpdatedAt(now);
             latestStateRepository.save(state);
+            realtimeService.publishAfterCommit(internalDeviceId, eventType, request.messageId());
         } else if ("ACTIVITY_UPDATE".equals(eventType)) {
             String activity = request.activity() != null ? request.activity().trim().toUpperCase() : "";
             if (!VALID_ACTIVITIES.contains(activity)) {
@@ -89,11 +91,10 @@ public class MonitoringIngestionService {
             state.setActivity(activity);
             state.setLastActivityAt(occurredAt);
             state.setLastSeenAt(occurredAt);
-            if (state.getOnlineStatus() == null) {
-                state.setOnlineStatus("ONLINE");
-            }
+            updateOnlineStatus(state, "ONLINE", occurredAt, now, request.messageId());
             state.setUpdatedAt(now);
             latestStateRepository.save(state);
+            realtimeService.publishAfterCommit(internalDeviceId, eventType, request.messageId());
 
             if (!activityEventRepository.existsByMessageId(request.messageId())) {
                 activityEventRepository.save(ActivityEvent.builder()
@@ -134,6 +135,9 @@ public class MonitoringIngestionService {
         Instant now = Instant.now();
         Instant occurredAt = request.occurredAt() != null ? request.occurredAt() : now;
         String status = request.status().trim().toUpperCase();
+        if (!"DEVICE_STATUS".equalsIgnoreCase(request.eventType().trim())) {
+            throw new IllegalArgumentException("Unsupported eventType: " + request.eventType());
+        }
 
         IntegrationMessage logMsg = IntegrationMessage.builder()
                 .messageId(request.messageId())
@@ -162,8 +166,7 @@ public class MonitoringIngestionService {
         DeviceLatestState state = latestStateRepository.findById(internalDeviceId)
                 .orElseGet(() -> DeviceLatestState.builder().deviceId(internalDeviceId).build());
 
-        boolean statusChanged = !status.equals(state.getOnlineStatus());
-        state.setOnlineStatus(status);
+        boolean statusChanged = updateOnlineStatus(state, status, occurredAt, now, request.messageId());
         if ("ONLINE".equals(status)) {
             state.setLastSeenAt(occurredAt);
         }
@@ -171,13 +174,7 @@ public class MonitoringIngestionService {
         latestStateRepository.save(state);
 
         if (statusChanged) {
-            statusHistoryRepository.save(DeviceStatusHistory.builder()
-                    .deviceId(internalDeviceId)
-                    .status(status)
-                    .occurredAt(occurredAt)
-                    .receivedAt(now)
-                    .messageId(request.messageId())
-                    .build());
+            realtimeService.publishAfterCommit(internalDeviceId, "DEVICE_STATUS", request.messageId());
         }
 
         logMsg.setProcessingStatus("PROCESSED");
@@ -192,5 +189,36 @@ public class MonitoringIngestionService {
         }
         DeviceServiceClient.DeviceDto device = deviceServiceClient.getByThingsboardId(thingsboardDeviceId);
         return device != null ? device.id() : null;
+    }
+
+    private UUID resolveDeviceId(UUID thingsboardDeviceId, String hardwareId) {
+        if (thingsboardDeviceId != null) {
+            return resolveDeviceId(thingsboardDeviceId);
+        }
+        if (hardwareId == null || hardwareId.isBlank()) {
+            return null;
+        }
+        DeviceServiceClient.DeviceDto device = deviceServiceClient.getByHardwareId(hardwareId.trim());
+        return device != null ? device.id() : null;
+    }
+
+    private boolean updateOnlineStatus(
+            DeviceLatestState state,
+            String status,
+            Instant occurredAt,
+            Instant receivedAt,
+            String messageId) {
+        boolean statusChanged = !status.equals(state.getOnlineStatus());
+        state.setOnlineStatus(status);
+        if (statusChanged) {
+            statusHistoryRepository.save(DeviceStatusHistory.builder()
+                    .deviceId(state.getDeviceId())
+                    .status(status)
+                    .occurredAt(occurredAt)
+                    .receivedAt(receivedAt)
+                    .messageId(messageId)
+                    .build());
+        }
+        return statusChanged;
     }
 }

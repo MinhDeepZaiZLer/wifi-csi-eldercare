@@ -24,6 +24,8 @@ class MainShellPage extends ConsumerStatefulWidget {
 class _MainShellPageState extends ConsumerState<MainShellPage> {
   int _index = 0;
   Timer? _pollingTimer;
+  StreamSubscription<Map<String, dynamic>>? _monitoringSubscription;
+  String? _streamElderlyId;
 
   @override
   void initState() {
@@ -38,6 +40,7 @@ class _MainShellPageState extends ConsumerState<MainShellPage> {
   @override
   void dispose() {
     _pollingTimer?.cancel();
+    _monitoringSubscription?.cancel();
     super.dispose();
   }
 
@@ -45,6 +48,10 @@ class _MainShellPageState extends ConsumerState<MainShellPage> {
     ref.invalidate(devicesProvider);
     await ref.read(careProvider.notifier).loadElderlyProfiles();
     if (!mounted) return;
+    final elderly = ref.read(careProvider).selectedElderly;
+    if (elderly != null) {
+      _connectToMonitoringStream(elderly.id);
+    }
     await ref.read(notificationProvider.notifier).load();
     if (!mounted) return;
     await _pollActiveElderlyData();
@@ -54,7 +61,9 @@ class _MainShellPageState extends ConsumerState<MainShellPage> {
     final elderly = ref.read(careProvider).selectedElderly;
     if (elderly == null) return;
     await Future.wait([
-      ref.read(monitoringProvider.notifier).load(
+      ref
+          .read(monitoringProvider.notifier)
+          .load(
             elderly.id,
             activityFilter: ref.read(monitoringProvider).selectedActivityFilter,
           ),
@@ -64,17 +73,62 @@ class _MainShellPageState extends ConsumerState<MainShellPage> {
     ]);
   }
 
+  void _connectToMonitoringStream(String elderlyId) {
+    if (_streamElderlyId == elderlyId) return;
+    _streamElderlyId = elderlyId;
+    _monitoringSubscription?.cancel();
+    _monitoringSubscription = ref
+        .read(monitoringRemoteDataSourceProvider)
+        .watchElderlyUpdates(elderlyId)
+        .listen(
+          (update) {
+            if (!mounted ||
+                ref.read(careProvider).selectedElderly?.id != elderlyId) {
+              return;
+            }
+            if (update['type'] == 'FALL_ALERT') {
+              _pollActiveElderlyData();
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text(
+                    'Cảnh báo: phát hiện dấu hiệu té ngã. Vui lòng kiểm tra ngay.',
+                  ),
+                  duration: Duration(seconds: 6),
+                ),
+              );
+              return;
+            }
+            ref
+                .read(monitoringProvider.notifier)
+                .load(
+                  elderlyId,
+                  activityFilter: ref
+                      .read(monitoringProvider)
+                      .selectedActivityFilter,
+                );
+          },
+          onError: (Object error, StackTrace stackTrace) {
+            debugPrint('Monitoring realtime stream stopped: $error');
+          },
+        );
+  }
+
   @override
   Widget build(BuildContext context) {
     // Reload dependent data whenever selectedElderly changes
-    ref.listen<String?>(
-      careProvider.select((s) => s.selectedElderly?.id),
-      (prev, next) {
-        if (next != null && next != prev) {
-          _pollActiveElderlyData();
-        }
-      },
-    );
+    ref.listen<String?>(careProvider.select((s) => s.selectedElderly?.id), (
+      prev,
+      next,
+    ) {
+      if (next != null && next != prev) {
+        _connectToMonitoringStream(next);
+        _pollActiveElderlyData();
+      } else if (next == null && prev != null) {
+        _streamElderlyId = null;
+        _monitoringSubscription?.cancel();
+        _monitoringSubscription = null;
+      }
+    });
 
     final alertCount = ref.watch(eventProvider).activeAlertCount;
 
@@ -105,7 +159,10 @@ class _MainShellPageState extends ConsumerState<MainShellPage> {
           destinations: [
             const NavigationDestination(
               icon: Icon(Icons.home_outlined),
-              selectedIcon: Icon(Icons.home_rounded, color: AppColors.primaryBlue),
+              selectedIcon: Icon(
+                Icons.home_rounded,
+                color: AppColors.primaryBlue,
+              ),
               label: 'Trang chủ',
             ),
             NavigationDestination(
@@ -117,20 +174,27 @@ class _MainShellPageState extends ConsumerState<MainShellPage> {
               selectedIcon: Badge(
                 isLabelVisible: alertCount > 0,
                 label: Text('$alertCount'),
-                child: const Icon(Icons.sensors_rounded,
-                    color: AppColors.primaryBlue),
+                child: const Icon(
+                  Icons.sensors_rounded,
+                  color: AppColors.primaryBlue,
+                ),
               ),
               label: 'Giám sát',
             ),
             const NavigationDestination(
               icon: Icon(Icons.medication_outlined),
-              selectedIcon: Icon(Icons.medication_rounded,
-                  color: AppColors.primaryBlue),
+              selectedIcon: Icon(
+                Icons.medication_rounded,
+                color: AppColors.primaryBlue,
+              ),
               label: 'Thuốc',
             ),
             const NavigationDestination(
               icon: Icon(Icons.tune_outlined),
-              selectedIcon: Icon(Icons.tune_rounded, color: AppColors.primaryBlue),
+              selectedIcon: Icon(
+                Icons.tune_rounded,
+                color: AppColors.primaryBlue,
+              ),
               label: 'Cài đặt',
             ),
           ],

@@ -25,7 +25,7 @@ lib/
 │   ├── event/           # Cảnh báo té ngã (state machine) & nút SOS khẩn cấp
 │   ├── medication/      # Lịch uống thuốc, khung giờ nhắc, nhật ký Confirm/Skip/Trigger
 │   ├── notification/    # Danh sách thông báo & đánh dấu đã đọc
-│   └── home/            # MainShellPage (BottomNav + polling 15s) & HomeDashboardPage
+│   └── home/            # MainShellPage (BottomNav + SSE + polling dự phòng 15s) & HomeDashboardPage
 └── shared/
     └── widgets/         # CareMascot (CustomPainter), MascotSpeechBubble, FokuCard, FokuStatTile, NavyCtaButton, FokuChip
 ```
@@ -76,7 +76,7 @@ flutter run
 
 ### 3.2. Luồng Trang chủ & Đồng bộ dữ liệu WiFi CSI (`MainShellPage` + `HomeDashboardPage`)
 1. Sau khi vào `MainShellPage`, app gọi `GET /api/v1/me/elderly` để lấy danh sách hồ sơ người cao tuổi và tự động chọn hồ sơ đã lưu (hoặc hồ sơ đầu tiên).
-2. `Timer.periodic` mỗi **15 giây** tự động đồng bộ 4 nguồn dữ liệu cho người thân đang chọn:
+2. App mở SSE `GET /api/v1/elderly/{id}/monitoring/stream` theo hồ sơ đang chọn; snapshot ban đầu và heartbeat/activity/status được đẩy ngay từ Monitoring Service. SSE fall alert làm app tải lại event/thông báo và hiện cảnh báo ngay khi app đang mở. Nếu SSE gián đoạn, app tự kết nối lại và `Timer.periodic` mỗi **15 giây** vẫn đồng bộ dự phòng:
    - `GET /api/v1/elderly/{id}/devices/states` (`monitoring_service`) → trạng thái `ONLINE/OFFLINE` và hoạt động hiện tại (`WALKING`, `SITTING`, `STANDING`, `LYING`, `FALL`).
    - `GET /api/v1/elderly/{id}/events` & `GET /api/v1/elderly/{id}/sos` (`event_service`) → danh sách cảnh báo té ngã và SOS.
    - `GET /api/v1/elderly/{id}/medication-logs` (`care_service`) → nhật ký uống thuốc.
@@ -94,10 +94,10 @@ flutter run
 3. Nút SOS gửi `POST /api/v1/elderly/{id}/sos` và có thể xác nhận xử lý bằng `POST /api/v1/sos/{id}/resolve`.
 
 ### 3.4. Luồng Nhắc uống thuốc (`MedicationPage` & `CreateMedicationPage`)
-1. Tab **Thuốc** hiển thị nhật ký nhắc thuốc (`PENDING`, `TAKEN`, `SKIPPED`, `MISSED`) và danh sách lịch thuốc (`ACTIVE`).
+1. Tab **Thuốc** có lịch tuần để chọn ngày, timeline các lần nhắc theo giờ và danh sách lịch thuốc; trạng thái log (`PENDING`, `TAKEN`, `SKIPPED`, `MISSED`) được hiển thị ngay trên từng lần nhắc.
 2. Với các lượt `PENDING`, người dùng bấm **"Đã uống"** (`POST /api/v1/medication-logs/{id}/confirm`) hoặc **"Bỏ qua"** (`POST /api/v1/medication-logs/{id}/skip`).
 3. Nút chuông trên góc phải gọi `POST /api/v1/elderly/{id}/medication-reminders/trigger-check` để kích hoạt scheduler kiểm tra nhắc thuốc ngay khi demo.
-4. Màn hình **Tạo lịch uống thuốc** (`CreateMedicationPage`) cho phép chọn nhanh loại thuốc bằng chip, chỉnh số viên bằng stepper `- / +`, chọn khung giờ nhắc và lưu qua `POST /api/v1/elderly/{id}/medication-schedules`.
+4. Nút **Thêm lịch** mở `CreateMedicationPage` để tạo lịch. Từ thẻ lịch, nút sửa mở cùng form ở chế độ chỉnh sửa; người dùng có thể cập nhật tên thuốc, liều dùng, hướng dẫn, thời hạn, trạng thái bật/tạm dừng và giờ nhắc qua `PUT /api/v1/medication-schedules/{id}`.
 
 ### 3.5. Luồng Quản lý Hồ sơ, Nhà/Phòng & Thiết bị (`CareHubPage` & `DevicesPage`)
 - Tab **Cài đặt** cho phép:
@@ -117,6 +117,8 @@ flutter run
 | Hồ sơ người cao tuổi, Nhà, Phòng | `/api/v1/me/elderly`, `/api/v1/elderly/**`, `/api/v1/homes/**` | `care_service` |
 | Lịch & Nhật ký uống thuốc | `/api/v1/elderly/{id}/medication-schedules`, `/api/v1/medication-logs/**` | `care_service` |
 | Thiết bị & Gán phòng | `/api/v1/devices/**` | `device_service` |
-| Trạng thái & Hoạt động CSI | `/api/v1/elderly/{id}/devices/states`, `/api/v1/elderly/{id}/activities` | `monitoring_service` |
+| Trạng thái & Hoạt động CSI | `/api/v1/elderly/{id}/devices/states`, `/api/v1/elderly/{id}/activities`, `/api/v1/elderly/{id}/monitoring/stream` (SSE) | `monitoring_service` |
 | Sự kiện té ngã & SOS | `/api/v1/elderly/{id}/events`, `/api/v1/events/**`, `/api/v1/elderly/{id}/sos` | `event_service` |
 | Thông báo | `/api/v1/notifications/**` | `notification_service` |
+
+> **Giới hạn push:** SSE nhận real-time khi ứng dụng đang chạy foreground. Để nhận thông báo khi app ở background/đã đóng, cần thêm Firebase Messaging vào mobile, đăng ký FCM token tại `/api/v1/notifications/tokens` và cấu hình Firebase/FCM trên backend.

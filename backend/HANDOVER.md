@@ -28,10 +28,10 @@ Spring Boot Microservices → App Flutter.
 ## 2. Kiến trúc & luồng
 
 ```
-ESP32 ──telemetry/status──> ThingsBoard ──Rule Engine webhook──> Monitoring Service
-                                                                      │ (FALL)
-Flutter ──REST──> API Gateway ──lb──> Identity / Care / Device / Monitoring / Event / Notification
-                                                                      │
+Device ──telemetry/status──> ThingsBoard ──Rule Engine webhook──> Monitoring Service
+                                                                    │ (FALL)
+Flutter ──REST + SSE──> API Gateway ──lb──> Identity / Care / Device / Monitoring / Event / Notification
+                                                                    │
 Care Service (Medication Scheduler) ──────────────────────────> Notification Service ──> FCM
 Event Service ──lb(REST nội bộ)──> Device / Care Service ─────> Notification Service ──> FCM
 Care Service ──MedicationHardwareChannel (toggle)──> ThingsBoard ──> ESP32 (khi bật phần cứng)
@@ -48,7 +48,9 @@ Care Service ──MedicationHardwareChannel (toggle)──> ThingsBoard ──>
 Tất cả biến môi trường nằm trong `backend/.env.example` (copy thành `backend/.env` trước khi chạy):
 
 - **ThingsBoard:** `THINGSBOARD_BASE_URL`, `THINGSBOARD_JWT_TOKEN`, `API_KEY`, `DEVICES_ACCESS_TOKEN`,
-  `THINGSBOARD_WEBHOOK_SECRET` (tuỳ chọn cho header `X-Webhook-Secret`).
+  `THINGSBOARD_WEBHOOK_SECRET` (gửi qua header `X-Webhook-Secret`).
+- **Monitoring realtime:** `MONITORING_OFFLINE_AFTER_SECONDS` (mặc định 60 giây),
+  `MONITORING_OFFLINE_CHECK_INTERVAL_MS` (15 giây), `MONITORING_SSE_HEARTBEAT_INTERVAL_MS` (20 giây).
 - **JWT (dùng chung Gateway + Identity):** `JWT_SECRET`, `JWT_ISSUER`, `JWT_ACCESS_TTL`, `JWT_REFRESH_TTL`.
   > `JWT_SECRET` **bắt buộc giống nhau** ở `identity_service` và `api_gateway`.
 - **Database:** `IDENTITY_DB_*`, `CARE_DB_*`, `DEVICE_DB_*`, `MONITORING_DB_*`, `EVENT_DB_*`, `NOTIFICATION_DB_*`.
@@ -159,6 +161,10 @@ Hoặc chạy chế độ dev từng service bằng Maven: `.\mvnw.cmd spring-bo
 - **Integration webhook (idempotent theo `messageId`):**
   - `POST /internal/integrations/thingsboard/telemetry` (`ACTIVITY_UPDATE`, `HEARTBEAT`; nếu `activity=FALL` sẽ đẩy sang `event_service`).
   - `POST /internal/integrations/thingsboard/device-status` (`DEVICE_STATUS`: `ONLINE`/`OFFLINE`, chỉ ghi history khi trạng thái đổi).
+  - Payload phải gửi `deviceId` là ThingsBoard Device UUID đã lưu trong Device Service; `hardwareId` hiện không dùng để tra cứu.
+  - Ví dụ telemetry: `{"messageId":"<unique-id>","deviceId":"<thingsboard-device-uuid>","eventType":"ACTIVITY_UPDATE","activity":"WALKING","occurredAt":"2026-12-15T12:00:00Z"}`. Heartbeat dùng `eventType:"HEARTBEAT"`; status webhook dùng `{"messageId":"<unique-id>","deviceId":"<thingsboard-device-uuid>","eventType":"DEVICE_STATUS","status":"OFFLINE","occurredAt":"..."}`.
+  - Cả hai webhook yêu cầu header `X-Webhook-Secret`; backend từ chối nếu secret chưa được cấu hình hoặc không khớp.
+- **Realtime:** `GET /api/v1/elderly/{id}/monitoring/stream` (SSE, yêu cầu JWT caregiver) gửi snapshot ban đầu, các thay đổi trạng thái/hoạt động, và sự kiện FALL tới app đang mở. `HEARTBEAT`/`ACTIVITY_UPDATE` đưa thiết bị ONLINE; khi không có heartbeat sau ngưỡng cấu hình, scheduler chuyển trạng thái sang OFFLINE.
 - **Public API:**
   - `GET /api/v1/devices/{id}/state`
   - `GET /api/v1/devices/{id}/status-history`
@@ -199,7 +205,7 @@ Hoặc chạy chế độ dev từng service bằng Maven: `.\mvnw.cmd spring-bo
 
 ## 9. Bước tiếp theo khi triển khai thực tế
 
-1. **Cấu hình Rule Chain trên ThingsBoard** để bắn webhook `telemetry` và `device-status` về `monitoring_service` (kèm `X-Webhook-Secret`).
-2. **Cấu hình Firebase Cloud Messaging (FCM)** (`FCM_ENABLED=true`, `FCM_ENDPOINT`, `FCM_BEARER_TOKEN`) khi kết nối app Flutter thật.
-3. **WebSocket / SSE** nếu cần đẩy trạng thái realtime tức thì tới Flutter ngoài FCM.
+1. **ThingsBoard telemetry routing đã được cấu hình.** Root `Message Type Switch` nhánh `Post telemetry` gọi child chain `Eldercare CSI Backend Integration`; nhánh `Save Timeseries` hiện tại vẫn được giữ. Child transform đọc `activity`, `activity_state`, `event` hoặc `state`, ánh xạ `empty` → `NORMAL`, `walk` → `WALKING`, `sit` → `SITTING`, `stand` → `STANDING`, `lie` → `LYING`, `fall` → `FALL`; trạng thái không thuộc tập này chỉ gửi heartbeat. ThingsBoard metadata không cung cấp UUID trong telemetry hiện tại, nên transform gửi `metadata.deviceName` làm `hardwareId`; Monitoring ưu tiên resolve bằng ThingsBoard UUID nếu có, và chỉ fallback sang hardware ID khi UUID bị thiếu. Với thiết bị hiện tại, tên ThingsBoard `csi-node-room-01` trùng hardware ID đã đăng ký trong Device Service.
+2. **Cấu hình FCM cho thông báo khi app ở nền/đã đóng.** Notification Service đã nhận và lưu token, gửi FCM khi bật `FCM_ENABLED`; ứng dụng Flutter hiện chưa tích hợp Firebase Messaging để đăng ký token. SSE hiện hỗ trợ cập nhật tức thời khi app đang mở.
+3. **Webhook reachability và xác nhận end-to-end (2026-12-16):** Theo xác nhận của người dùng, Tailscale Funnel đã được bật cho Gateway 8080 tại `https://jusskynn.tail5c0944.ts.net`; health local, Gateway và URL public đều trả `UP`, còn webhook với secret sai bị từ chối `401`. ThingsBoard Rule Chain child đã cập nhật lên version 11 để gửi tới URL này, chuẩn hóa Activity State và đính kèm Hardware ID dự phòng. Sau cập nhật, telemetry thật từ `csi-node-room-01` được ghi `PROCESSED`; `device_latest_states` và Monitoring API trả thiết bị internal `762ff503-6c62-4aab-8fb5-8ccd1346c9e2` là `NORMAL`/`ONLINE` với `lastSeenAt` có giá trị. `NORMAL` tương ứng với telemetry ThingsBoard `state=empty` tại lần kiểm tra; activity khác sẽ phản ánh theo mẫu thiết bị tiếp theo. Điện thoại vật lý cần đặt Gateway Base URL thành `https://jusskynn.tail5c0944.ts.net` trong trang đăng nhập hoặc cấu hình API Gateway; Android emulator hiện vẫn mặc định `http://10.0.2.2:8080`. Funnel public expose toàn bộ Gateway; các API nghiệp vụ cần JWT, webhook được bảo vệ bằng `X-Webhook-Secret`. Secret hiện có trong backend dài 16 ký tự; nên thay bằng giá trị ngẫu nhiên tối thiểu 32 ký tự đồng nhất ở backend và ThingsBoard trước khi triển khai dài hạn, không ghi secret vào repo. ONLINE/OFFLINE được suy ra từ heartbeat/timeout.
 4. **Bảo mật nội bộ:** bổ sung `X-Internal-Token` cho các endpoint `/internal/**` và dockerize các service Spring Boot khi deploy server.

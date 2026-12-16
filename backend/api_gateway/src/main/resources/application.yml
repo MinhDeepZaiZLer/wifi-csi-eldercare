@@ -89,11 +89,18 @@ spring:
                 - RewritePath=/v3/api-docs/notification, /v3/api-docs
 
             # Thu tu quan trong: route cu the phai dat truoc route tong quat
+            - id: thingsboard-monitoring-webhooks
+              uri: lb://monitoring-service
+              predicates:
+                - Path=/internal/integrations/thingsboard/**
+              filters:
+                - PreserveHostHeader
+
             # Monitoring Service: trang thai thiet bi, lich su activity
             - id: monitoring-service
               uri: lb://monitoring-service
               predicates:
-                - Path=${app.api-prefix}/v1/devices/*/state,${app.api-prefix}/v1/devices/*/status-history,${app.api-prefix}/v1/elderly/*/activities,${app.api-prefix}/v1/elderly/*/devices/states
+                - Path=${app.api-prefix}/v1/devices/*/state,${app.api-prefix}/v1/devices/*/status-history,${app.api-prefix}/v1/elderly/*/activities,${app.api-prefix}/v1/elderly/*/devices/states,${app.api-prefix}/v1/elderly/*/monitoring/stream
               filters:
                 - PreserveHostHeader
             # Event Service: fall events, SOS

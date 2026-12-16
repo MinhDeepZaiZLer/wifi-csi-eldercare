@@ -4,16 +4,21 @@ import 'package:intl/intl.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../shared/widgets/care_mascot.dart';
 import '../../../../shared/widgets/foku_card.dart';
+import '../../domain/entities/medication_entities.dart';
 import '../../domain/repositories/medication_repository.dart';
 import '../providers/medication_provider.dart';
 
 /// Styled directly after the right-hand screen in the reference UI:
-/// Top circular back button + centered title + peeking mascot + chip selector +
-/// `- / +` stepper + time chips + deep navy CTA at the bottom.
+/// The same form is used to create and edit a medication schedule.
 class CreateMedicationPage extends ConsumerStatefulWidget {
   final String elderlyId;
+  final MedicationScheduleEntity? schedule;
 
-  const CreateMedicationPage({super.key, required this.elderlyId});
+  const CreateMedicationPage({
+    super.key,
+    required this.elderlyId,
+    this.schedule,
+  });
 
   @override
   ConsumerState<CreateMedicationPage> createState() =>
@@ -22,6 +27,7 @@ class CreateMedicationPage extends ConsumerStatefulWidget {
 
 class _CreateMedicationPageState extends ConsumerState<CreateMedicationPage> {
   final _nameCtrl = TextEditingController();
+  final _dosageCtrl = TextEditingController();
   final _instructionsCtrl = TextEditingController();
 
   static const _quickMedicines = [
@@ -34,21 +40,74 @@ class _CreateMedicationPageState extends ConsumerState<CreateMedicationPage> {
   static const _presetTimes = ['07:00', '12:00', '18:00', '21:00'];
 
   String? _selectedPreset;
-  int _dosageCount = 1;
   final Set<String> _selectedTimes = {'07:00', '18:00'};
+  final Map<String, String?> _repeatRules = {};
+  final Set<String> _existingReminderTimes = {};
+  late DateTime _startDate;
+  DateTime? _endDate;
+  bool _isActive = true;
   bool _saving = false;
+
+  bool get _isEditing => widget.schedule != null;
+
+  @override
+  void initState() {
+    super.initState();
+    final schedule = widget.schedule;
+    _startDate = DateTime.tryParse(schedule?.startDate ?? '') ?? DateTime.now();
+    _endDate = DateTime.tryParse(schedule?.endDate ?? '');
+    if (schedule == null) return;
+
+    _nameCtrl.text = schedule.medicineName;
+    _dosageCtrl.text = schedule.dosage ?? '';
+    _instructionsCtrl.text = schedule.instructions ?? '';
+    _isActive = schedule.status == 'ACTIVE';
+    _selectedTimes.clear();
+    for (final reminder in schedule.reminders) {
+      final time = reminder.displayTime;
+      _existingReminderTimes.add(time);
+      _repeatRules[time] = reminder.repeatRule;
+      if (reminder.enabled) {
+        _selectedTimes.add(time);
+      }
+    }
+  }
 
   @override
   void dispose() {
     _nameCtrl.dispose();
+    _dosageCtrl.dispose();
     _instructionsCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _pickDate({required bool isEndDate}) async {
+    final initialDate = isEndDate ? (_endDate ?? _startDate) : _startDate;
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initialDate,
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2100),
+    );
+    if (picked == null) return;
+    setState(() {
+      if (isEndDate) {
+        _endDate = picked;
+      } else {
+        _startDate = picked;
+      }
+    });
   }
 
   Future<void> _pickCustomTime() async {
     final picked = await showTimePicker(
       context: context,
-      initialTime: const TimeOfDay(hour: 8, minute: 0),
+      initialTime: _selectedTimes.isEmpty
+          ? const TimeOfDay(hour: 8, minute: 0)
+          : TimeOfDay(
+              hour: int.parse(_selectedTimes.first.substring(0, 2)),
+              minute: int.parse(_selectedTimes.first.substring(3, 5)),
+            ),
     );
     if (picked != null) {
       final hh = picked.hour.toString().padLeft(2, '0');
@@ -59,44 +118,95 @@ class _CreateMedicationPageState extends ConsumerState<CreateMedicationPage> {
 
   Future<void> _save() async {
     final name = _nameCtrl.text.trim();
+    final dosage = _dosageCtrl.text.trim();
     if (name.isEmpty) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Vui lòng nhập tên thuốc')));
+      return;
+    }
+    if (_selectedTimes.isEmpty && _isActive) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Vui lòng nhập tên thuốc')),
+        const SnackBar(content: Text('Chọn ít nhất 1 khung giờ nhắc')),
       );
       return;
     }
-    if (_selectedTimes.isEmpty) {
+    if (_endDate != null && _endDate!.isBefore(_startDate)) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Chọn ít nhất 1 khung giờ nhắc')),
+        const SnackBar(content: Text('Ngày kết thúc phải sau ngày bắt đầu')),
       );
       return;
     }
 
     setState(() => _saving = true);
     try {
-      final today = DateFormat('yyyy-MM-dd').format(DateTime.now());
-      final err = await ref.read(medicationProvider.notifier).createSchedule(
-            elderlyId: widget.elderlyId,
-            medicineName: name,
-            dosage: '$_dosageCount viên',
-            instructions: _instructionsCtrl.text.trim(),
-            startDate: today,
-            reminders: _selectedTimes
-                .map((t) => ReminderInput(time: t, repeatRule: 'DAILY'))
-                .toList(),
-          );
+      final reminders = [
+        for (final time in _existingReminderTimes)
+          ReminderInput(
+            time: time,
+            repeatRule: _repeatRules[time] ?? 'DAILY',
+            enabled: _selectedTimes.contains(time),
+          ),
+        for (final time in _selectedTimes.where(
+          (time) => !_existingReminderTimes.contains(time),
+        ))
+          ReminderInput(time: time),
+      ]..sort((a, b) => a.time.compareTo(b.time));
+      final startDate = DateFormat('yyyy-MM-dd').format(_startDate);
+      final endDate = _endDate == null
+          ? null
+          : DateFormat('yyyy-MM-dd').format(_endDate!);
+      final notifier = ref.read(medicationProvider.notifier);
+      final err = _isEditing
+          ? await notifier.updateSchedule(
+              scheduleId: widget.schedule!.id,
+              elderlyId: widget.elderlyId,
+              medicineName: name,
+              dosage: dosage.isEmpty ? null : dosage,
+              instructions: _instructionsCtrl.text.trim().isEmpty
+                  ? null
+                  : _instructionsCtrl.text.trim(),
+              startDate: startDate,
+              endDate: endDate,
+              timezone: widget.schedule!.timezone ?? 'Asia/Ho_Chi_Minh',
+              status: _isActive
+                  ? 'ACTIVE'
+                  : widget.schedule!.status == 'ACTIVE'
+                  ? 'PAUSED'
+                  : widget.schedule!.status,
+              reminders: reminders,
+            )
+          : await notifier.createSchedule(
+              elderlyId: widget.elderlyId,
+              medicineName: name,
+              dosage: dosage.isEmpty ? null : dosage,
+              instructions: _instructionsCtrl.text.trim().isEmpty
+                  ? null
+                  : _instructionsCtrl.text.trim(),
+              startDate: startDate,
+              endDate: endDate,
+              reminders: reminders,
+            );
 
       if (!mounted) return;
       if (err != null) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(err)));
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(err)));
       } else {
         Navigator.of(context).pop();
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('Không thể tạo lịch: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              _isEditing
+                  ? 'Không thể cập nhật lịch: $e'
+                  : 'Không thể tạo lịch: $e',
+            ),
+          ),
+        );
       }
     } finally {
       if (mounted) {
@@ -107,7 +217,11 @@ class _CreateMedicationPageState extends ConsumerState<CreateMedicationPage> {
 
   @override
   Widget build(BuildContext context) {
-    final allTimes = {..._presetTimes, ..._selectedTimes}.toList()..sort();
+    final allTimes = {
+      ..._presetTimes,
+      ..._selectedTimes,
+      ..._existingReminderTimes,
+    }.toList()..sort();
 
     return Scaffold(
       body: SafeArea(
@@ -118,9 +232,9 @@ class _CreateMedicationPageState extends ConsumerState<CreateMedicationPage> {
               child: Row(
                 children: [
                   const CircleBackButton(),
-                  const Expanded(
+                  Expanded(
                     child: Text(
-                      'Tạo lịch uống thuốc',
+                      _isEditing ? 'Chỉnh sửa lịch' : 'Tạo lịch uống thuốc',
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontSize: 18,
@@ -137,8 +251,10 @@ class _CreateMedicationPageState extends ConsumerState<CreateMedicationPage> {
                 padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
                 child: Column(
                   children: [
-                    const Text(
-                      'CareBot sẽ nhắc đúng giờ mỗi ngày!',
+                    Text(
+                      _isEditing
+                          ? 'Cập nhật thông tin và thời gian nhắc thuốc.'
+                          : 'CareBot sẽ nhắc đúng giờ mỗi ngày!',
                       style: TextStyle(
                         color: AppColors.textSecondary,
                         fontSize: 13.5,
@@ -157,38 +273,54 @@ class _CreateMedicationPageState extends ConsumerState<CreateMedicationPage> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                const Text(
-                                  'Loại thuốc cần nhắc?',
+                                Text(
+                                  _isEditing
+                                      ? 'Thông tin thuốc'
+                                      : 'Loại thuốc cần nhắc?',
                                   style: TextStyle(
                                     fontSize: 16,
                                     fontWeight: FontWeight.w700,
                                   ),
                                 ),
-                                const SizedBox(height: 12),
-                                Wrap(
-                                  spacing: 8,
-                                  runSpacing: 8,
-                                  children: _quickMedicines.map((m) {
-                                    final selected = _selectedPreset == m.label;
-                                    return FokuChip(
-                                      label: m.label,
-                                      icon: m.icon,
-                                      selected: selected,
-                                      onTap: () {
-                                        setState(() {
-                                          _selectedPreset = m.label;
-                                          _nameCtrl.text = 'Thuốc ${m.label}';
-                                        });
-                                      },
-                                    );
-                                  }).toList(),
-                                ),
-                                const SizedBox(height: 14),
+                                if (!_isEditing) ...[
+                                  const SizedBox(height: 12),
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 8,
+                                    children: _quickMedicines.map((m) {
+                                      final selected =
+                                          _selectedPreset == m.label;
+                                      return FokuChip(
+                                        label: m.label,
+                                        icon: m.icon,
+                                        selected: selected,
+                                        onTap: () {
+                                          setState(() {
+                                            _selectedPreset = m.label;
+                                            _nameCtrl.text = 'Thuốc ${m.label}';
+                                          });
+                                        },
+                                      );
+                                    }).toList(),
+                                  ),
+                                  const SizedBox(height: 14),
+                                ] else
+                                  const SizedBox(height: 14),
                                 TextField(
                                   controller: _nameCtrl,
                                   decoration: const InputDecoration(
-                                    labelText: 'Tên thuốc chi tiết',
+                                    labelText: 'Tên thuốc',
                                     hintText: 'VD: Amlodipine 5mg',
+                                    prefixIcon: Icon(Icons.medication_rounded),
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                                TextField(
+                                  controller: _dosageCtrl,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Liều lượng mỗi lần',
+                                    hintText: 'VD: 1 viên, 5 ml',
+                                    prefixIcon: Icon(Icons.scale_rounded),
                                   ),
                                 ),
                                 const SizedBox(height: 10),
@@ -197,7 +329,10 @@ class _CreateMedicationPageState extends ConsumerState<CreateMedicationPage> {
                                   decoration: const InputDecoration(
                                     labelText: 'Hướng dẫn (tuỳ chọn)',
                                     hintText: 'VD: Uống sau ăn sáng',
+                                    prefixIcon: Icon(Icons.notes_rounded),
                                   ),
+                                  minLines: 1,
+                                  maxLines: 2,
                                 ),
                               ],
                             ),
@@ -210,69 +345,116 @@ class _CreateMedicationPageState extends ConsumerState<CreateMedicationPage> {
                     ),
                     const SizedBox(height: 16),
 
-                    // Dosage stepper + Time chips card (like Focus time card)
+                    // Duration and reminder times.
                     FokuCard(
                       child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text(
-                            'Liều lượng mỗi lần',
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w700,
-                            ),
+                          Row(
+                            children: [
+                              const Icon(
+                                Icons.calendar_month_rounded,
+                                color: AppColors.primaryBlue,
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                'Thời gian sử dụng',
+                                style: Theme.of(context).textTheme.titleMedium,
+                              ),
+                            ],
                           ),
                           const SizedBox(height: 12),
                           Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              _CircleStepButton(
-                                icon: Icons.remove_rounded,
-                                onTap: () {
-                                  if (_dosageCount > 1) {
-                                    setState(() => _dosageCount--);
-                                  }
-                                },
+                              Expanded(
+                                child: _DatePickerTile(
+                                  label: 'Bắt đầu',
+                                  value: DateFormat(
+                                    'dd/MM/yyyy',
+                                  ).format(_startDate),
+                                  onTap: () => _pickDate(isEndDate: false),
+                                ),
                               ),
-                              const SizedBox(width: 28),
-                              Column(
-                                children: [
-                                  Text(
-                                    '$_dosageCount',
-                                    style: const TextStyle(
-                                      fontSize: 30,
-                                      fontWeight: FontWeight.w800,
-                                    ),
-                                  ),
-                                  const Text(
-                                    'viên',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: AppColors.textSecondary,
-                                    ),
-                                  ),
-                                ],
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: _DatePickerTile(
+                                  label: 'Kết thúc',
+                                  value: _endDate == null
+                                      ? 'Không giới hạn'
+                                      : DateFormat(
+                                          'dd/MM/yyyy',
+                                        ).format(_endDate!),
+                                  onTap: () => _pickDate(isEndDate: true),
+                                  onClear: _endDate == null
+                                      ? null
+                                      : () => setState(() => _endDate = null),
+                                ),
                               ),
-                              const SizedBox(width: 28),
-                              _CircleStepButton(
-                                icon: Icons.add_rounded,
-                                onTap: () => setState(() => _dosageCount++),
+                            ],
+                          ),
+                          if (_isEditing) ...[
+                            const Divider(height: 26),
+                            Row(
+                              children: [
+                                const Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'Lịch đang hoạt động',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                      Text(
+                                        'Tắt để tạm dừng nhắc thuốc',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          color: AppColors.textSecondary,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                Switch(
+                                  value: _isActive,
+                                  onChanged: (value) =>
+                                      setState(() => _isActive = value),
+                                ),
+                              ],
+                            ),
+                          ],
+                          const Divider(height: 26),
+                          Row(
+                            children: [
+                              const Icon(
+                                Icons.notifications_active_outlined,
+                                color: AppColors.primaryBlue,
+                                size: 20,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  'Khung giờ nhắc',
+                                  style: Theme.of(
+                                    context,
+                                  ).textTheme.titleMedium,
+                                ),
+                              ),
+                              Text(
+                                '${_selectedTimes.length} khung giờ',
+                                style: const TextStyle(
+                                  color: AppColors.textSecondary,
+                                  fontSize: 12,
+                                ),
                               ),
                             ],
                           ),
                           const SizedBox(height: 18),
-                          const Text(
-                            'Khung giờ nhắc',
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.textSecondary,
-                            ),
-                          ),
-                          const SizedBox(height: 10),
                           Wrap(
                             spacing: 8,
                             runSpacing: 8,
-                            alignment: WrapAlignment.center,
                             children: [
                               ...allTimes.map((t) {
                                 final selected = _selectedTimes.contains(t);
@@ -281,8 +463,7 @@ class _CreateMedicationPageState extends ConsumerState<CreateMedicationPage> {
                                   selected: selected,
                                   onTap: () {
                                     setState(() {
-                                      if (selected &&
-                                          _selectedTimes.length > 1) {
+                                      if (selected) {
                                         _selectedTimes.remove(t);
                                       } else {
                                         _selectedTimes.add(t);
@@ -306,7 +487,9 @@ class _CreateMedicationPageState extends ConsumerState<CreateMedicationPage> {
                     ),
                     const SizedBox(height: 20),
                     NavyCtaButton(
-                      label: 'Lưu lịch uống thuốc',
+                      label: _isEditing
+                          ? 'Lưu thay đổi'
+                          : 'Tạo lịch nhắc thuốc',
                       isLoading: _saving,
                       onPressed: _save,
                     ),
@@ -321,25 +504,75 @@ class _CreateMedicationPageState extends ConsumerState<CreateMedicationPage> {
   }
 }
 
-class _CircleStepButton extends StatelessWidget {
-  final IconData icon;
+class _DatePickerTile extends StatelessWidget {
+  final String label;
+  final String value;
   final VoidCallback onTap;
+  final VoidCallback? onClear;
 
-  const _CircleStepButton({required this.icon, required this.onTap});
+  const _DatePickerTile({
+    required this.label,
+    required this.value,
+    required this.onTap,
+    this.onClear,
+  });
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        width: 42,
-        height: 42,
-        decoration: BoxDecoration(
-          color: AppColors.background,
-          shape: BoxShape.circle,
-          border: Border.all(color: AppColors.border),
+    return Material(
+      color: AppColors.background,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      label,
+                      style: const TextStyle(
+                        color: AppColors.textSecondary,
+                        fontSize: 12,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      value,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: AppColors.textPrimary,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (onClear != null)
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  constraints: const BoxConstraints.tightFor(
+                    width: 28,
+                    height: 28,
+                  ),
+                  onPressed: onClear,
+                  icon: const Icon(Icons.close_rounded, size: 16),
+                )
+              else
+                const Icon(
+                  Icons.calendar_today_rounded,
+                  color: AppColors.textMuted,
+                  size: 16,
+                ),
+            ],
+          ),
         ),
-        child: Icon(icon, color: AppColors.textPrimary),
       ),
     );
   }

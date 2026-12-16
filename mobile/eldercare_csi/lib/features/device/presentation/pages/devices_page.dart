@@ -124,6 +124,7 @@ class DevicesPage extends ConsumerWidget {
     final hwCtrl = TextEditingController();
     final nameCtrl = TextEditingController();
     final typeCtrl = TextEditingController(text: 'ESP32_CSI');
+    final thingsBoardDeviceIdCtrl = TextEditingController();
     String? selectedRoomId;
     final initialRooms = ref.read(careProvider).rooms;
     if (initialRooms.isNotEmpty) {
@@ -172,6 +173,16 @@ class DevicesPage extends ConsumerWidget {
                     controller: typeCtrl,
                     decoration: const InputDecoration(
                       labelText: 'Loại thiết bị',
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: thingsBoardDeviceIdCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'ThingsBoard Device ID (tùy chọn)',
+                      hintText: 'UUID, không phải access token',
+                      helperText:
+                          'Dùng khi device đã được tạo trên ThingsBoard.',
                     ),
                   ),
                   const SizedBox(height: 14),
@@ -269,11 +280,29 @@ class DevicesPage extends ConsumerWidget {
                       nameCtrl.text.trim().isEmpty) {
                     return;
                   }
+                  final thingsBoardDeviceId = thingsBoardDeviceIdCtrl.text
+                      .trim();
+                  if (thingsBoardDeviceId.isNotEmpty &&
+                      !RegExp(
+                        r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
+                      ).hasMatch(thingsBoardDeviceId)) {
+                    ScaffoldMessenger.of(ctx).showSnackBar(
+                      const SnackBar(
+                        content: Text(
+                          'ThingsBoard Device ID phải là UUID hợp lệ.',
+                        ),
+                      ),
+                    );
+                    return;
+                  }
                   final repo = ref.read(deviceRepositoryProvider);
                   final res = await repo.createDevice(
                     hardwareId: hwCtrl.text.trim(),
                     deviceName: nameCtrl.text.trim(),
                     deviceType: typeCtrl.text.trim(),
+                    thingsboardDeviceId: thingsBoardDeviceId.isEmpty
+                        ? null
+                        : thingsBoardDeviceId,
                   );
                   await res.when(
                     success: (created) async {
@@ -809,10 +838,11 @@ class DevicesPage extends ConsumerWidget {
                                       value: 'unassign',
                                       child: Text('Gỡ khỏi phòng'),
                                     ),
-                                  const PopupMenuItem(
-                                    value: 'provision',
-                                    child: Text('Đồng bộ ThingsBoard'),
-                                  ),
+                                  if (d.thingsboardDeviceId == null)
+                                    const PopupMenuItem(
+                                      value: 'provision',
+                                      child: Text('Đồng bộ ThingsBoard'),
+                                    ),
                                   const PopupMenuItem(
                                     value: 'delete',
                                     child: Text(

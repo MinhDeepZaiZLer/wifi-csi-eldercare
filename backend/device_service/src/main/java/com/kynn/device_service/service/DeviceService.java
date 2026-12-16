@@ -135,6 +135,14 @@ public class DeviceService {
         return toDeviceResponse(device);
     }
 
+    @Transactional(readOnly = true)
+    public DeviceResponse getDeviceByHardwareId(String hardwareId) {
+        Device device = deviceRepository.findByHardwareId(hardwareId.trim())
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Khong tim thay thiet bi voi hardwareId: " + hardwareId));
+        return toDeviceResponse(device);
+    }
+
     // ----- Gan phong -----
 
     @Transactional

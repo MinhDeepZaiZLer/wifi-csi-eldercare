@@ -13,6 +13,9 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+
 @RestController
 @RequestMapping("/internal/integrations/thingsboard")
 public class InternalIntegrationController {
@@ -44,8 +47,13 @@ public class InternalIntegrationController {
     }
 
     private void verifySecret(String providedSecret) {
-        if (webhookSecret != null && !webhookSecret.isBlank() && !webhookSecret.equals(providedSecret)) {
-            throw new UnauthorizedException("Invalid webhook secret");
+        if (webhookSecret == null
+                || webhookSecret.isBlank()
+                || providedSecret == null
+                || !MessageDigest.isEqual(
+                        webhookSecret.getBytes(StandardCharsets.UTF_8),
+                        providedSecret.getBytes(StandardCharsets.UTF_8))) {
+            throw new UnauthorizedException("Invalid webhook secret or server secret is not configured");
         }
     }
 }

@@ -6,6 +6,7 @@ import '../../../../shared/widgets/foku_card.dart';
 import '../../../../shared/widgets/state_views.dart';
 import '../../../care/presentation/pages/elderly_form_page.dart';
 import '../../../care/presentation/providers/care_provider.dart';
+import '../../../device/presentation/providers/device_provider.dart';
 import '../../../monitoring/presentation/providers/monitoring_provider.dart';
 import '../providers/event_provider.dart';
 import 'fall_event_detail_page.dart';
@@ -20,6 +21,11 @@ class MonitorPage extends ConsumerStatefulWidget {
 class _MonitorPageState extends ConsumerState<MonitorPage> {
   static const _filters = <({String? value, String label, IconData icon})>[
     (value: null, label: 'Tất cả', icon: Icons.grid_view_rounded),
+    (
+      value: 'NORMAL',
+      label: 'Bình thường',
+      icon: Icons.check_circle_outline_rounded,
+    ),
     (value: 'WALKING', label: 'Đi bộ', icon: Icons.directions_walk_rounded),
     (value: 'SITTING', label: 'Ngồi', icon: Icons.chair_rounded),
     (value: 'STANDING', label: 'Đứng', icon: Icons.accessibility_new_rounded),
@@ -41,6 +47,7 @@ class _MonitorPageState extends ConsumerState<MonitorPage> {
 
   String _activityLabel(String act) {
     return switch (act) {
+      'NORMAL' => 'Bình thường',
       'WALKING' => 'Đang đi bộ',
       'SITTING' => 'Đang ngồi',
       'STANDING' => 'Đang đứng',
@@ -56,6 +63,14 @@ class _MonitorPageState extends ConsumerState<MonitorPage> {
     final elderly = care.selectedElderly;
     final monState = ref.watch(monitoringProvider);
     final evtState = ref.watch(eventProvider);
+    final deviceNames = ref
+        .watch(devicesProvider)
+        .maybeWhen(
+          data: (devices) => <String, String>{
+            for (final device in devices) device.id: device.deviceName,
+          },
+          orElse: () => const <String, String>{},
+        );
 
     if (care.isLoading && care.elderlyList.isEmpty) {
       return const SafeArea(
@@ -145,6 +160,95 @@ class _MonitorPageState extends ConsumerState<MonitorPage> {
               ErrorRetryView(message: evtState.error!, onRetry: _refresh),
               const SizedBox(height: 12),
             ],
+
+            Text(
+              'Trạng thái thiết bị trong phòng',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            const SizedBox(height: 10),
+            if (monState.deviceStates.isEmpty)
+              const FokuCard(
+                child: Text(
+                  'Chưa có thiết bị được gán vào phòng của hồ sơ này.',
+                  style: TextStyle(color: AppColors.textSecondary),
+                ),
+              )
+            else
+              ...monState.deviceStates.map((deviceState) {
+                final isOnline = deviceState.onlineStatus == 'ONLINE';
+                final statusText = switch (deviceState.onlineStatus) {
+                  'ONLINE' => 'Online',
+                  'OFFLINE' => 'Offline',
+                  _ => 'Chưa xác định',
+                };
+                final shortId = deviceState.deviceId.length <= 8
+                    ? deviceState.deviceId
+                    : deviceState.deviceId.substring(0, 8);
+                final deviceName =
+                    deviceNames[deviceState.deviceId] ?? 'Thiết bị $shortId';
+                final activity = deviceState.activity == null
+                    ? 'Chưa có dữ liệu hoạt động'
+                    : _activityLabel(deviceState.activity!);
+                final lastSeen = deviceState.lastSeenAt == null
+                    ? null
+                    : DateFormat(
+                        'dd/MM HH:mm:ss',
+                      ).format(deviceState.lastSeenAt!.toLocal());
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: FokuCard(
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.sensors_rounded,
+                          color: isOnline
+                              ? AppColors.safeGreen
+                              : AppColors.warnAmber,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                deviceName,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              Text(
+                                activity,
+                                style: const TextStyle(
+                                  color: AppColors.textSecondary,
+                                  fontSize: 13,
+                                ),
+                              ),
+                              if (lastSeen != null)
+                                Text(
+                                  'Cập nhật $lastSeen',
+                                  style: const TextStyle(
+                                    color: AppColors.textMuted,
+                                    fontSize: 11,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                        Text(
+                          statusText,
+                          style: TextStyle(
+                            color: isOnline
+                                ? AppColors.safeGreen
+                                : AppColors.warnAmber,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              }),
+            const SizedBox(height: 16),
 
             // Fall & SOS Alerts section
             if (evtState.fallEvents.isNotEmpty ||

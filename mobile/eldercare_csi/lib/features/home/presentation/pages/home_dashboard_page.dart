@@ -33,6 +33,7 @@ class HomeDashboardPage extends ConsumerWidget {
 
   String _activityText(String? act) {
     return switch (act) {
+      'NORMAL' => 'Bình thường',
       'WALKING' => 'Đi bộ',
       'SITTING' => 'Đang ngồi',
       'STANDING' => 'Đang đứng',

@@ -11,6 +11,8 @@ public interface DeviceRepository extends JpaRepository<Device, UUID> {
 
     boolean existsByHardwareId(String hardwareId);
 
+    Optional<Device> findByHardwareId(String hardwareId);
+
     boolean existsByThingsboardDeviceId(UUID thingsboardDeviceId);
 
     Optional<Device> findByThingsboardDeviceId(UUID thingsboardDeviceId);

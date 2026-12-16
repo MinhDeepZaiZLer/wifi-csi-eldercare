@@ -34,6 +34,21 @@ public class DeviceServiceClient {
         }
     }
 
+    public DeviceDto getByHardwareId(String hardwareId) {
+        if (hardwareId == null || hardwareId.isBlank()) {
+            return null;
+        }
+        try {
+            return restClient.get()
+                    .uri("/internal/devices/by-hardware/{hardwareId}", hardwareId)
+                    .retrieve()
+                    .body(DeviceDto.class);
+        } catch (Exception ex) {
+            log.warn("Failed to resolve device by hardwareId={}: {}", hardwareId, ex.getMessage());
+            return null;
+        }
+    }
+
     public List<DeviceDto> getDevicesByRoom(UUID roomId) {
         try {
             List<DeviceDto> list = restClient.get()
@@ -47,5 +62,19 @@ public class DeviceServiceClient {
         }
     }
 
+    public UUID getCurrentRoomId(UUID deviceId) {
+        try {
+            RoomAssignmentDto assignment = restClient.get()
+                    .uri("/internal/devices/{deviceId}/current-room", deviceId)
+                    .retrieve()
+                    .body(RoomAssignmentDto.class);
+            return assignment != null ? assignment.roomId() : null;
+        } catch (Exception ex) {
+            log.warn("Failed to resolve current room for deviceId={}: {}", deviceId, ex.getMessage());
+            return null;
+        }
+    }
+
     public record DeviceDto(UUID id, String hardwareId, UUID thingsboardDeviceId, String deviceName, String deviceType, String status) {}
+    public record RoomAssignmentDto(UUID id, UUID deviceId, UUID roomId) {}
 }

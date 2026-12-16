@@ -595,6 +595,7 @@ class _FakeDeviceRepo implements DeviceRepository {
     required String hardwareId,
     required String deviceName,
     String? deviceType,
+    String? thingsboardDeviceId,
   }) async => const Success(
     DeviceEntity(
       id: 'd-1',
@@ -774,6 +775,19 @@ class _FakeMedicationRepo implements MedicationRepository {
     required String startDate,
     String? endDate,
     String timezone = 'Asia/Ho_Chi_Minh',
+    required List<ReminderInput> reminders,
+  }) async => throw UnimplementedError();
+
+  @override
+  Future<Result<MedicationScheduleEntity>> updateSchedule({
+    required String scheduleId,
+    required String medicineName,
+    String? dosage,
+    String? instructions,
+    required String startDate,
+    String? endDate,
+    String? timezone,
+    required String status,
     required List<ReminderInput> reminders,
   }) async => throw UnimplementedError();
 

@@ -18,7 +18,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -72,8 +75,12 @@ public class MonitoringQueryService {
         if (deviceIds.isEmpty()) {
             return List.of();
         }
-        return latestStateRepository.findByDeviceIdIn(deviceIds).stream()
-                .map(DeviceStateResponse::from)
+        Map<UUID, DeviceLatestState> statesByDeviceId = latestStateRepository.findByDeviceIdIn(deviceIds).stream()
+                .collect(Collectors.toMap(DeviceLatestState::getDeviceId, Function.identity()));
+        return deviceIds.stream()
+                .map(deviceId -> statesByDeviceId.containsKey(deviceId)
+                        ? DeviceStateResponse.from(statesByDeviceId.get(deviceId))
+                        : new DeviceStateResponse(deviceId, null, "OFFLINE", null, null, null, null))
                 .toList();
     }
 

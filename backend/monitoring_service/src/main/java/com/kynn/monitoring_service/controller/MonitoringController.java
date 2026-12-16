@@ -4,7 +4,11 @@ import com.kynn.monitoring_service.dto.response.ActivityEventResponse;
 import com.kynn.monitoring_service.dto.response.DeviceStateResponse;
 import com.kynn.monitoring_service.dto.response.DeviceStatusHistoryResponse;
 import com.kynn.monitoring_service.service.MonitoringQueryService;
+import com.kynn.monitoring_service.service.MonitoringRealtimeService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.MediaType;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import org.springframework.data.domain.Page;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -22,6 +26,7 @@ import java.util.UUID;
 public class MonitoringController {
 
     private final MonitoringQueryService queryService;
+    private final MonitoringRealtimeService realtimeService;
 
     @GetMapping("/devices/{id}/state")
     public DeviceStateResponse getDeviceState(@PathVariable UUID id) {
@@ -50,5 +55,12 @@ public class MonitoringController {
     @GetMapping("/elderly/{id}/devices/states")
     public List<DeviceStateResponse> getElderlyDeviceStates(@PathVariable UUID id) {
         return queryService.getElderlyDeviceStates(id);
+    }
+
+    @GetMapping(value = "/elderly/{id}/monitoring/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public SseEmitter streamElderlyUpdates(
+            @PathVariable UUID id,
+            @RequestHeader("X-User-Id") UUID userId) {
+        return realtimeService.subscribe(userId, id);
     }
 }

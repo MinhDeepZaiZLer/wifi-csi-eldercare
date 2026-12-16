@@ -22,6 +22,7 @@ class DeviceRepositoryImpl implements DeviceRepository {
     required String hardwareId,
     required String deviceName,
     String? deviceType,
+    String? thingsboardDeviceId,
   }) async {
     try {
       return Success(
@@ -29,6 +30,7 @@ class DeviceRepositoryImpl implements DeviceRepository {
           hardwareId: hardwareId,
           deviceName: deviceName,
           deviceType: deviceType,
+          thingsboardDeviceId: thingsboardDeviceId,
         ),
       );
     } catch (e) {

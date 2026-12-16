@@ -16,11 +16,13 @@ class CreateDeviceUseCase {
     required String hardwareId,
     required String deviceName,
     String? deviceType,
+    String? thingsboardDeviceId,
   }) =>
       _repo.createDevice(
         hardwareId: hardwareId,
         deviceName: deviceName,
         deviceType: deviceType,
+        thingsboardDeviceId: thingsboardDeviceId,
       );
 }
 

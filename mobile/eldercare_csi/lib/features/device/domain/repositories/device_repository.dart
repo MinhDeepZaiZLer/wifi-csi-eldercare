@@ -7,6 +7,7 @@ abstract class DeviceRepository {
     required String hardwareId,
     required String deviceName,
     String? deviceType,
+    String? thingsboardDeviceId,
   });
   Future<Result<DeviceEntity>> updateDevice({
     required String id,

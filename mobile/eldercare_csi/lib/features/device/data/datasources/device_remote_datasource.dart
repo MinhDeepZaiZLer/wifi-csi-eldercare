@@ -21,6 +21,7 @@ class DeviceRemoteDataSource {
     required String hardwareId,
     required String deviceName,
     String? deviceType,
+    String? thingsboardDeviceId,
   }) async {
     final res = await _dio.post(
       ApiEndpoints.devices,
@@ -29,6 +30,8 @@ class DeviceRemoteDataSource {
         'deviceName': deviceName,
         if (deviceType != null && deviceType.isNotEmpty)
           'deviceType': deviceType,
+        if (thingsboardDeviceId != null && thingsboardDeviceId.isNotEmpty)
+          'thingsboardDeviceId': thingsboardDeviceId,
       },
     );
     return DeviceModel.fromJson(res.data as Map<String, dynamic>);
