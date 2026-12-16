@@ -55,8 +55,15 @@ public class MonitoringQueryService {
         }
         PageRequest pageable = PageRequest.of(page, size);
         if (activity != null && !activity.isBlank()) {
+            String normalizedActivity = activity.trim().toUpperCase();
+            if (from != null && to != null) {
+                return activityEventRepository
+                        .findByDeviceIdInAndActivityAndOccurredAtBetweenOrderByOccurredAtDesc(
+                                deviceIds, normalizedActivity, from, to, pageable)
+                        .map(ActivityEventResponse::from);
+            }
             return activityEventRepository
-                    .findByDeviceIdInAndActivityOrderByOccurredAtDesc(deviceIds, activity.trim().toUpperCase(), pageable)
+                    .findByDeviceIdInAndActivityOrderByOccurredAtDesc(deviceIds, normalizedActivity, pageable)
                     .map(ActivityEventResponse::from);
         }
         if (from != null && to != null) {

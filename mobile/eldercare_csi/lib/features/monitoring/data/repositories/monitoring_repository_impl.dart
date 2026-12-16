@@ -11,7 +11,8 @@ class MonitoringRepositoryImpl implements MonitoringRepository {
 
   @override
   Future<Result<List<DeviceStateEntity>>> getElderlyDeviceStates(
-      String elderlyId) async {
+    String elderlyId,
+  ) async {
     try {
       return Success(await _remote.getElderlyDeviceStates(elderlyId));
     } catch (e) {
@@ -23,16 +24,22 @@ class MonitoringRepositoryImpl implements MonitoringRepository {
   Future<Result<PageData<ActivityEventEntity>>> getElderlyActivities({
     required String elderlyId,
     String? activity,
+    DateTime? from,
+    DateTime? to,
     int page = 0,
     int size = 20,
   }) async {
     try {
-      return Success(await _remote.getElderlyActivities(
-        elderlyId: elderlyId,
-        activity: activity,
-        page: page,
-        size: size,
-      ));
+      return Success(
+        await _remote.getElderlyActivities(
+          elderlyId: elderlyId,
+          activity: activity,
+          from: from,
+          to: to,
+          page: page,
+          size: size,
+        ),
+      );
     } catch (e) {
       return Err(DioClient.mapDioError(e));
     }

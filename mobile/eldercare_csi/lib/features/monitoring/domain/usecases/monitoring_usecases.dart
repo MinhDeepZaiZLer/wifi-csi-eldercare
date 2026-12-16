@@ -18,13 +18,16 @@ class GetElderlyActivitiesUseCase {
   Future<Result<PageData<ActivityEventEntity>>> call({
     required String elderlyId,
     String? activity,
+    DateTime? from,
+    DateTime? to,
     int page = 0,
     int size = 20,
-  }) =>
-      _repo.getElderlyActivities(
-        elderlyId: elderlyId,
-        activity: activity,
-        page: page,
-        size: size,
-      );
+  }) => _repo.getElderlyActivities(
+    elderlyId: elderlyId,
+    activity: activity,
+    from: from,
+    to: to,
+    page: page,
+    size: size,
+  );
 }

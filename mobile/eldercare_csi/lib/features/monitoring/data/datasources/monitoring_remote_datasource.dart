@@ -90,6 +90,8 @@ class MonitoringRemoteDataSource {
   Future<PageData<ActivityEventModel>> getElderlyActivities({
     required String elderlyId,
     String? activity,
+    DateTime? from,
+    DateTime? to,
     int page = 0,
     int size = 20,
   }) async {
@@ -97,6 +99,8 @@ class MonitoringRemoteDataSource {
       ApiEndpoints.elderlyActivities(elderlyId),
       queryParameters: {
         if (activity != null && activity.isNotEmpty) 'activity': activity,
+        if (from != null) 'from': from.toUtc().toIso8601String(),
+        if (to != null) 'to': to.toUtc().toIso8601String(),
         'page': page,
         'size': size,
       },

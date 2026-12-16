@@ -1,6 +1,7 @@
 package com.kynn.monitoring_service.service;
 
 import com.kynn.monitoring_service.dto.response.DeviceStateResponse;
+import com.kynn.monitoring_service.entity.ActivityEvent;
 import com.kynn.monitoring_service.entity.DeviceLatestState;
 import com.kynn.monitoring_service.integration.CareServiceClient;
 import com.kynn.monitoring_service.integration.DeviceServiceClient;
@@ -12,12 +13,16 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -89,5 +94,32 @@ class MonitoringQueryServiceTest {
         assertEquals(1, result.size());
         assertEquals(deviceId, result.getFirst().deviceId());
         assertEquals("OFFLINE", result.getFirst().onlineStatus());
+    }
+
+    @Test
+    void getElderlyActivities_combinesActivityAndDateFilters() {
+        UUID elderlyId = UUID.randomUUID();
+        UUID roomId = UUID.randomUUID();
+        UUID deviceId = UUID.randomUUID();
+        Instant from = Instant.parse("2026-12-15T17:00:00Z");
+        Instant to = Instant.parse("2026-12-16T16:59:59.999999Z");
+        PageRequest pageable = PageRequest.of(0, 500);
+
+        when(careServiceClient.getElderlyContext(elderlyId)).thenReturn(
+                new CareServiceClient.ElderlyContextDto(
+                        null, null, List.of(new CareServiceClient.RoomDto(roomId, UUID.randomUUID(), "Bedroom"))));
+        when(deviceServiceClient.getDevicesByRoom(roomId)).thenReturn(
+                List.of(new DeviceServiceClient.DeviceDto(deviceId, "ESP32-03", null, "Sensor", "ESP32_CSI", "ACTIVE")));
+        when(activityEventRepository
+                .findByDeviceIdInAndActivityAndOccurredAtBetweenOrderByOccurredAtDesc(
+                        List.of(deviceId), "NORMAL", from, to, pageable))
+                .thenReturn(new PageImpl<ActivityEvent>(List.of(), pageable, 0));
+
+        var result = queryService.getElderlyActivities(elderlyId, "normal", from, to, 0, 500);
+
+        assertTrue(result.isEmpty());
+        verify(activityEventRepository)
+                .findByDeviceIdInAndActivityAndOccurredAtBetweenOrderByOccurredAtDesc(
+                        List.of(deviceId), "NORMAL", from, to, pageable);
     }
 }

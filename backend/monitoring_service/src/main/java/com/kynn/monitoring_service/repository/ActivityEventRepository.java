@@ -17,6 +17,9 @@ public interface ActivityEventRepository extends JpaRepository<ActivityEvent, UU
     Page<ActivityEvent> findByDeviceIdInAndActivityOrderByOccurredAtDesc(
             List<UUID> deviceIds, String activity, Pageable pageable);
 
+    Page<ActivityEvent> findByDeviceIdInAndActivityAndOccurredAtBetweenOrderByOccurredAtDesc(
+            List<UUID> deviceIds, String activity, Instant from, Instant to, Pageable pageable);
+
     Page<ActivityEvent> findByDeviceIdInAndOccurredAtBetweenOrderByOccurredAtDesc(
             List<UUID> deviceIds, Instant from, Instant to, Pageable pageable);
 }

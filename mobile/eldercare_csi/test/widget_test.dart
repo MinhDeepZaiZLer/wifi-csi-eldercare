@@ -669,6 +669,8 @@ class _FakeMonitoringRepo implements MonitoringRepository {
   Future<Result<PageData<ActivityEventEntity>>> getElderlyActivities({
     required String elderlyId,
     String? activity,
+    DateTime? from,
+    DateTime? to,
     int page = 0,
     int size = 20,
   }) async => const Success(
