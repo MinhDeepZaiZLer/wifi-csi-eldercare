@@ -97,6 +97,19 @@ void main() {
       expect(dev.currentRoomId, 'room-123');
       expect(dev.deviceName, 'Bedroom');
     });
+
+    test('DeviceModel parses ThingsBoard connection status', () {
+      final dev = DeviceModel.fromJson({
+        'id': 'd-2',
+        'hardwareId': 'ESP32-MED',
+        'deviceName': 'Medication reminder',
+        'deviceCategory': 'REMINDER',
+        'onlineStatus': 'ONLINE',
+        'status': 'ACTIVE',
+      });
+
+      expect(dev.onlineStatus, 'ONLINE');
+    });
   });
 
   group('Foku-style UI Widgets', () {
@@ -244,6 +257,127 @@ void main() {
 
       expect(find.text('Không tải được nhật ký thuốc'), findsOneWidget);
       expect(find.text('Chưa có lượt nhắc nào'), findsNothing);
+    });
+
+    testWidgets(
+      'registering a reminder device does not crash the medication tab',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({});
+        final prefs = await SharedPreferences.getInstance();
+        final container = ProviderContainer(
+          overrides: [
+            sharedPreferencesProvider.overrideWithValue(prefs),
+            careRepositoryProvider.overrideWithValue(_FakeCareRepo()),
+            deviceRepositoryProvider.overrideWithValue(_FakeDeviceRepo()),
+            medicationRepositoryProvider.overrideWithValue(
+              _FakeMedicationRepo(),
+            ),
+            reminderDevicesProvider.overrideWith((ref) async => const []),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        await container.read(careProvider.notifier).loadElderlyProfiles();
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const MaterialApp(home: Scaffold(body: MedicationPage())),
+          ),
+        );
+
+        await tester.tap(find.text('Thiết bị'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Thêm thiết bị nhắc thuốc'));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField).at(0), 'REMINDER-01');
+        await tester.enterText(find.byType(TextField).at(1), 'Reminder');
+        await tester.tap(find.text('Đăng ký'));
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(find.text('Đã thêm thiết bị nhắc thuốc'), findsOneWidget);
+      },
+    );
+
+    testWidgets('medication list supports search and status filters', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final container = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          careRepositoryProvider.overrideWithValue(_FakeCareRepo()),
+          medicationRepositoryProvider.overrideWithValue(
+            _SearchableMedicationRepo(),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await container.read(careProvider.notifier).loadElderlyProfiles();
+      await container.read(medicationProvider.notifier).load('eld-1');
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(home: Scaffold(body: MedicationPage())),
+        ),
+      );
+
+      await tester.tap(find.text('Thuốc'));
+      await tester.pumpAndSettle();
+      expect(find.text('Amlodipine'), findsOneWidget);
+      expect(find.text('Metformin'), findsOneWidget);
+
+      await tester.enterText(
+        find.byKey(const ValueKey('medication-search-field')),
+        'metformin',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Metformin'), findsOneWidget);
+      expect(find.text('Amlodipine'), findsNothing);
+
+      await tester.enterText(
+        find.byKey(const ValueKey('medication-search-field')),
+        '',
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Tạm dừng 1'));
+      await tester.pumpAndSettle();
+      expect(find.text('Metformin'), findsOneWidget);
+      expect(find.text('Amlodipine'), findsNothing);
+    });
+
+    testWidgets('timeline groups medicines scheduled at the same time', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final container = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          careRepositoryProvider.overrideWithValue(_FakeCareRepo()),
+          medicationRepositoryProvider.overrideWithValue(
+            _GroupedTimelineMedicationRepo(),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await container.read(careProvider.notifier).loadElderlyProfiles();
+      await container.read(medicationProvider.notifier).load('eld-1');
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(home: Scaffold(body: MedicationPage())),
+        ),
+      );
+
+      expect(find.text('08:30'), findsOneWidget);
+      expect(find.text('2 thuốc trong cữ này'), findsOneWidget);
+      expect(find.text('Amlodipine'), findsOneWidget);
+      expect(find.text('Metformin'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('care hub and device list expose edit and delete options', (
@@ -595,6 +729,7 @@ class _FakeDeviceRepo implements DeviceRepository {
     required String hardwareId,
     required String deviceName,
     String? deviceType,
+    String? deviceCategory,
     String? thingsboardDeviceId,
   }) async => const Success(
     DeviceEntity(
@@ -627,8 +762,10 @@ class _FakeDeviceRepo implements DeviceRepository {
       const Success(null);
 
   @override
-  Future<Result<List<DeviceEntity>>> getDevices({String? status}) async =>
-      const Success([]);
+  Future<Result<List<DeviceEntity>>> getDevices({
+    String? status,
+    String? deviceCategory,
+  }) async => const Success([]);
 
   @override
   Future<Result<List<DeviceEntity>>> getRoomDevices(String roomId) async =>
@@ -653,15 +790,17 @@ class _FakeDeviceRepo implements DeviceRepository {
 
 class _OneDeviceRepo extends _FakeDeviceRepo {
   @override
-  Future<Result<List<DeviceEntity>>> getDevices({String? status}) async =>
-      const Success([
-        DeviceEntity(
-          id: 'd-1',
-          hardwareId: 'ESP-1',
-          deviceName: 'Sensor',
-          status: 'ACTIVE',
-        ),
-      ]);
+  Future<Result<List<DeviceEntity>>> getDevices({
+    String? status,
+    String? deviceCategory,
+  }) async => const Success([
+    DeviceEntity(
+      id: 'd-1',
+      hardwareId: 'ESP-1',
+      deviceName: 'Sensor',
+      status: 'ACTIVE',
+    ),
+  ]);
 }
 
 class _FakeMonitoringRepo implements MonitoringRepository {
@@ -763,6 +902,10 @@ class _FakeEventRepo implements EventRepository {
 
 class _FakeMedicationRepo implements MedicationRepository {
   @override
+  Future<Result<void>> syncSchedulesForElderly(String elderlyId) async =>
+      const Success(null);
+
+  @override
   Future<Result<MedicationLogEntity>> confirmLog(
     String logId, {
     String? note,
@@ -826,6 +969,66 @@ class _FailingMedicationRepo extends _FakeMedicationRepo {
     required String elderlyId,
     String? status,
   }) async => const Err(NetworkFailure('Không tải được nhật ký thuốc'));
+}
+
+class _SearchableMedicationRepo extends _FakeMedicationRepo {
+  @override
+  Future<Result<List<MedicationScheduleEntity>>> getSchedules(
+    String elderlyId,
+  ) async => const Success([
+    MedicationScheduleEntity(
+      id: 'schedule-amlo',
+      elderlyId: 'eld-1',
+      medicineName: 'Amlodipine',
+      dosage: '1 viên',
+      startDate: '2026-12-01',
+      status: 'ACTIVE',
+      reminders: [
+        ReminderEntity(id: 'reminder-amlo', time: '08:00', enabled: true),
+      ],
+    ),
+    MedicationScheduleEntity(
+      id: 'schedule-metformin',
+      elderlyId: 'eld-1',
+      medicineName: 'Metformin',
+      dosage: '2 viên',
+      startDate: '2026-12-01',
+      status: 'PAUSED',
+      reminders: [
+        ReminderEntity(id: 'reminder-metformin', time: '12:00', enabled: true),
+      ],
+    ),
+  ]);
+}
+
+class _GroupedTimelineMedicationRepo extends _FakeMedicationRepo {
+  @override
+  Future<Result<List<MedicationScheduleEntity>>> getSchedules(
+    String elderlyId,
+  ) async => const Success([
+    MedicationScheduleEntity(
+      id: 'schedule-amlo',
+      elderlyId: 'eld-1',
+      medicineName: 'Amlodipine',
+      dosage: '1 viên',
+      startDate: '2026-12-01',
+      status: 'ACTIVE',
+      reminders: [
+        ReminderEntity(id: 'reminder-amlo', time: '08:30', enabled: true),
+      ],
+    ),
+    MedicationScheduleEntity(
+      id: 'schedule-metformin',
+      elderlyId: 'eld-1',
+      medicineName: 'Metformin',
+      dosage: '2 viên',
+      startDate: '2026-12-01',
+      status: 'ACTIVE',
+      reminders: [
+        ReminderEntity(id: 'reminder-metformin', time: '08:30', enabled: true),
+      ],
+    ),
+  ]);
 }
 
 class _FakeNotificationRepo implements NotificationRepository {

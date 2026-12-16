@@ -7,6 +7,8 @@ class DeviceModel extends DeviceEntity {
     super.thingsboardDeviceId,
     required super.deviceName,
     super.deviceType,
+    super.deviceCategory,
+    super.onlineStatus,
     required super.status,
     super.currentRoomId,
     super.lastConnectedAt,
@@ -19,6 +21,8 @@ class DeviceModel extends DeviceEntity {
       thingsboardDeviceId: json['thingsboardDeviceId']?.toString(),
       deviceName: (json['deviceName'] ?? '') as String,
       deviceType: json['deviceType'] as String?,
+      deviceCategory: (json['deviceCategory'] ?? 'CSI') as String,
+      onlineStatus: json['onlineStatus'] as String?,
       status: (json['status'] ?? 'ACTIVE') as String,
       currentRoomId: json['currentRoomId']?.toString(),
       lastConnectedAt: json['lastConnectedAt'] != null

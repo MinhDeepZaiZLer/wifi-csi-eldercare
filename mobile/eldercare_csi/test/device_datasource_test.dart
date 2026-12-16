@@ -12,12 +12,14 @@ void main() {
     () async {
       final request = await _captureCreateRequest(
         thingsboardDeviceId: 'a2fdf370-e365-11f1-bab1-0dcd09e3d48b',
+        deviceCategory: 'REMINDER',
       );
 
       expect(
         request['thingsboardDeviceId'],
         'a2fdf370-e365-11f1-bab1-0dcd09e3d48b',
       );
+      expect(request['deviceCategory'], 'REMINDER');
     },
   );
 
@@ -30,6 +32,7 @@ void main() {
 
 Future<Map<String, dynamic>> _captureCreateRequest({
   String? thingsboardDeviceId,
+  String? deviceCategory,
 }) async {
   final requestBody = Completer<Map<String, dynamic>>();
   final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
@@ -43,6 +46,8 @@ Future<Map<String, dynamic>> _captureCreateRequest({
         'hardwareId': 'ESP32-RX-001',
         'thingsboardDeviceId': thingsboardDeviceId,
         'deviceName': 'CSI sensor',
+        'deviceCategory': deviceCategory ?? 'CSI',
+        'onlineStatus': deviceCategory == 'REMINDER' ? 'ONLINE' : null,
         'status': 'ACTIVE',
       }),
     );
@@ -56,6 +61,7 @@ Future<Map<String, dynamic>> _captureCreateRequest({
     await DeviceRemoteDataSource(dio).createDevice(
       hardwareId: 'ESP32-RX-001',
       deviceName: 'CSI sensor',
+      deviceCategory: deviceCategory,
       thingsboardDeviceId: thingsboardDeviceId,
     );
     return await requestBody.future;

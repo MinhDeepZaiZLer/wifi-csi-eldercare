@@ -21,6 +21,7 @@ class ReminderInput {
 
 abstract class MedicationRepository {
   Future<Result<List<MedicationScheduleEntity>>> getSchedules(String elderlyId);
+  Future<Result<void>> syncSchedulesForElderly(String elderlyId);
 
   Future<Result<MedicationScheduleEntity>> createSchedule({
     required String elderlyId,

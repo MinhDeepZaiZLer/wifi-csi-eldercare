@@ -2,6 +2,7 @@ package com.kynn.device_service.service;
 
 import com.kynn.device_service.dto.CreateDeviceRequest;
 import com.kynn.device_service.dto.DeviceResponse;
+import com.kynn.device_service.entity.DeviceCategory;
 import com.kynn.device_service.entity.Device;
 import com.kynn.device_service.entity.DeviceRoomAssignment;
 import com.kynn.device_service.exception.ResourceNotFoundException;
@@ -72,19 +73,63 @@ class DeviceServiceTest {
                 .thenReturn(Optional.of(assignment));
 
         DeviceResponse created = deviceService.createDevice(
-                new CreateDeviceRequest("ESP32-001", null, "Bedroom Sensor", "ESP32_CSI"));
+                new CreateDeviceRequest("ESP32-001", null, "Bedroom Sensor", "ESP32_CSI",
+                        DeviceCategory.REMINDER));
         assertEquals(roomId, created.currentRoomId());
+        assertEquals(DeviceCategory.REMINDER, created.deviceCategory());
+        assertEquals("UNKNOWN", created.onlineStatus());
 
         Device owned = new Device();
         owned.setId(deviceId);
         owned.setHardwareId("ESP32-001");
         owned.setDeviceName("Bedroom Sensor");
         owned.setOwnerUserId(userA);
-        when(deviceRepository.findByOwnerUserId(userA)).thenReturn(List.of(owned));
+        owned.setDeviceCategory(DeviceCategory.REMINDER);
+        when(deviceRepository.findByOwnerUserIdAndDeviceCategory(userA, DeviceCategory.REMINDER))
+                .thenReturn(List.of(owned));
 
-        List<DeviceResponse> list = deviceService.listDevices(null);
+        List<DeviceResponse> list = deviceService.listDevices(null, DeviceCategory.REMINDER);
         assertEquals(1, list.size());
         assertEquals(deviceId, list.getFirst().id());
+        assertEquals(DeviceCategory.REMINDER, list.getFirst().deviceCategory());
+    }
+
+    @Test
+    void createDevice_defaultsMissingCategoryToCsi() {
+        when(deviceRepository.existsByHardwareId("ESP32-002")).thenReturn(false);
+        when(deviceRepository.save(any(Device.class))).thenAnswer(inv -> {
+            Device device = inv.getArgument(0);
+            device.setId(UUID.randomUUID());
+            return device;
+        });
+        when(assignmentRepository.findByDeviceIdAndUnassignedAtIsNull(any()))
+                .thenReturn(Optional.empty());
+
+        DeviceResponse created = deviceService.createDevice(
+                new CreateDeviceRequest("ESP32-002", null, "Sensor", "ESP32_CSI", null));
+
+        assertEquals(DeviceCategory.CSI, created.deviceCategory());
+    }
+
+    @Test
+    void getDevice_readsReminderConnectionStatusFromThingsBoard() {
+        UUID deviceId = UUID.randomUUID();
+        UUID thingsboardDeviceId = UUID.randomUUID();
+        Device reminder = new Device();
+        reminder.setId(deviceId);
+        reminder.setThingsboardDeviceId(thingsboardDeviceId);
+        reminder.setDeviceCategory(DeviceCategory.REMINDER);
+        when(deviceRepository.findById(deviceId)).thenReturn(Optional.of(reminder));
+        when(assignmentRepository.findByDeviceIdAndUnassignedAtIsNull(deviceId))
+                .thenReturn(Optional.empty());
+        when(thingsBoardClient.getDeviceActive(thingsboardDeviceId)).thenReturn(Optional.of(true));
+
+        DeviceResponse result = deviceService.getDevice(deviceId);
+
+        assertEquals("ONLINE", result.onlineStatus());
+
+        when(thingsBoardClient.getDeviceActive(thingsboardDeviceId)).thenReturn(Optional.of(false));
+        assertEquals("OFFLINE", deviceService.getDevice(deviceId).onlineStatus());
     }
 
     @Test

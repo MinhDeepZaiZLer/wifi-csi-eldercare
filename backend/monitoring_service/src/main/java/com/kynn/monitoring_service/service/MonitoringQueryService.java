@@ -49,7 +49,7 @@ public class MonitoringQueryService {
 
     @Transactional(readOnly = true)
     public Page<ActivityEventResponse> getElderlyActivities(UUID elderlyId, String activity, Instant from, Instant to, int page, int size) {
-        List<UUID> deviceIds = resolveElderlyDeviceIds(elderlyId);
+        List<UUID> deviceIds = resolveElderlyDeviceIds(elderlyId, "CSI");
         if (deviceIds.isEmpty()) {
             return Page.empty();
         }
@@ -78,7 +78,7 @@ public class MonitoringQueryService {
 
     @Transactional(readOnly = true)
     public List<DeviceStateResponse> getElderlyDeviceStates(UUID elderlyId) {
-        List<UUID> deviceIds = resolveElderlyDeviceIds(elderlyId);
+        List<UUID> deviceIds = resolveElderlyDeviceIds(elderlyId, "CSI");
         if (deviceIds.isEmpty()) {
             return List.of();
         }
@@ -91,13 +91,15 @@ public class MonitoringQueryService {
                 .toList();
     }
 
-    private List<UUID> resolveElderlyDeviceIds(UUID elderlyId) {
+    private List<UUID> resolveElderlyDeviceIds(UUID elderlyId, String deviceCategory) {
         CareServiceClient.ElderlyContextDto context = careServiceClient.getElderlyContext(elderlyId);
         if (context == null || context.rooms() == null) {
             return List.of();
         }
         return context.rooms().stream()
                 .flatMap(room -> deviceServiceClient.getDevicesByRoom(room.id()).stream())
+                .filter(device -> deviceCategory.equalsIgnoreCase(
+                        device.deviceCategory() == null ? "CSI" : device.deviceCategory()))
                 .map(DeviceServiceClient.DeviceDto::id)
                 .distinct()
                 .toList();

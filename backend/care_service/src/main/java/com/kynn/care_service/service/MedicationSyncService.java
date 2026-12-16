@@ -23,7 +23,6 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
@@ -36,8 +35,6 @@ import java.util.UUID;
 public class MedicationSyncService {
 
     private static final Logger log = LoggerFactory.getLogger(MedicationSyncService.class);
-    private static final String RPC_METHOD = "setMedicationSchedule";
-
     private final MedicationScheduleRepository scheduleRepository;
     private final MedicationReminderRepository reminderRepository;
     private final MedicationDeviceSyncRepository deviceSyncRepository;
@@ -60,6 +57,13 @@ public class MedicationSyncService {
             return new SyncResultResponse(scheduleId, null, "SKIPPED", List.of());
         }
         return syncLoadedSchedule(schedule, "DELETED", schedule.getVersion() + 1);
+    }
+
+    @Transactional
+    public List<SyncResultResponse> syncSchedulesForElderly(UUID elderlyId) {
+        return scheduleRepository.findByElderlyIdOrderByCreatedAtDesc(elderlyId).stream()
+                .map(schedule -> syncLoadedSchedule(schedule, schedule.getStatus(), schedule.getVersion()))
+                .toList();
     }
 
     private SyncResultResponse syncLoadedSchedule(MedicationSchedule schedule,
@@ -102,25 +106,17 @@ public class MedicationSyncService {
     }
 
     private List<DeviceServiceClient.DeviceDto> selectReminderDevices(List<DeviceServiceClient.DeviceDto> devices) {
-        List<DeviceServiceClient.DeviceDto> candidates = devices.stream()
+        return devices.stream()
                 .filter(this::isReminderCandidate)
                 .toList();
-        return candidates.isEmpty() ? devices : candidates;
     }
 
     private boolean isReminderCandidate(DeviceServiceClient.DeviceDto device) {
         if (device == null) {
             return false;
         }
-        String type = device.deviceType() == null ? "" : device.deviceType().trim().toUpperCase(Locale.ROOT);
-        String hardwareId = device.hardwareId() == null ? "" : device.hardwareId().trim().toUpperCase(Locale.ROOT);
-        if (type.contains("REMINDER") || type.contains("MEDICATION") || type.contains("MED")) {
-            return true;
-        }
-        if (hardwareId.contains("REMINDER") || hardwareId.contains("MEDICATION")) {
-            return true;
-        }
-        return !type.contains("CSI");
+        return "REMINDER".equalsIgnoreCase(device.deviceCategory())
+                && "ACTIVE".equalsIgnoreCase(device.status());
     }
 
     private SyncResultResponse.DeviceSyncResult syncDevice(MedicationSchedule schedule,

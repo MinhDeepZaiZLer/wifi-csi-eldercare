@@ -6,10 +6,13 @@ class DeviceRemoteDataSource {
   final Dio _dio;
   DeviceRemoteDataSource(this._dio);
 
-  Future<List<DeviceModel>> getDevices({String? status}) async {
+  Future<List<DeviceModel>> getDevices({
+    String? status,
+    String? deviceCategory,
+  }) async {
     final res = await _dio.get(
       ApiEndpoints.devices,
-      queryParameters: {if (status != null) 'status': status},
+      queryParameters: {'status': ?status, 'deviceCategory': ?deviceCategory},
     );
     final list = res.data as List<dynamic>;
     return list
@@ -21,6 +24,7 @@ class DeviceRemoteDataSource {
     required String hardwareId,
     required String deviceName,
     String? deviceType,
+    String? deviceCategory,
     String? thingsboardDeviceId,
   }) async {
     final res = await _dio.post(
@@ -30,6 +34,8 @@ class DeviceRemoteDataSource {
         'deviceName': deviceName,
         if (deviceType != null && deviceType.isNotEmpty)
           'deviceType': deviceType,
+        if (deviceCategory != null && deviceCategory.isNotEmpty)
+          'deviceCategory': deviceCategory,
         if (thingsboardDeviceId != null && thingsboardDeviceId.isNotEmpty)
           'thingsboardDeviceId': thingsboardDeviceId,
       },

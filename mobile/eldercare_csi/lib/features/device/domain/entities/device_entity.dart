@@ -6,6 +6,8 @@ class DeviceEntity extends Equatable {
   final String? thingsboardDeviceId;
   final String deviceName;
   final String? deviceType;
+  final String deviceCategory;
+  final String? onlineStatus;
   final String status;
   final String? currentRoomId;
   final DateTime? lastConnectedAt;
@@ -16,6 +18,8 @@ class DeviceEntity extends Equatable {
     this.thingsboardDeviceId,
     required this.deviceName,
     this.deviceType,
+    this.deviceCategory = 'CSI',
+    this.onlineStatus,
     required this.status,
     this.currentRoomId,
     this.lastConnectedAt,
@@ -23,15 +27,17 @@ class DeviceEntity extends Equatable {
 
   @override
   List<Object?> get props => [
-        id,
-        hardwareId,
-        thingsboardDeviceId,
-        deviceName,
-        deviceType,
-        status,
-        currentRoomId,
-        lastConnectedAt,
-      ];
+    id,
+    hardwareId,
+    thingsboardDeviceId,
+    deviceName,
+    deviceType,
+    deviceCategory,
+    onlineStatus,
+    status,
+    currentRoomId,
+    lastConnectedAt,
+  ];
 }
 
 class DeviceAssignmentEntity extends Equatable {

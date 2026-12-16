@@ -6,6 +6,7 @@ import com.kynn.device_service.dto.DeviceAssignmentResponse;
 import com.kynn.device_service.dto.DeviceResponse;
 import com.kynn.device_service.dto.ProvisionResponse;
 import com.kynn.device_service.dto.UpdateDeviceRequest;
+import com.kynn.device_service.entity.DeviceCategory;
 import com.kynn.device_service.service.DeviceService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -39,8 +40,10 @@ public class DeviceController {
     }
 
     @GetMapping
-    public List<DeviceResponse> list(@RequestParam(required = false) String status) {
-        return deviceService.listDevices(status);
+    public List<DeviceResponse> list(
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) DeviceCategory deviceCategory) {
+        return deviceService.listDevices(status, deviceCategory);
     }
 
     @GetMapping("/{id}")

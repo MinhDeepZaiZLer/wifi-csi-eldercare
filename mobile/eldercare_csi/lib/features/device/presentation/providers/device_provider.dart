@@ -17,7 +17,21 @@ final deviceRepositoryProvider = Provider<DeviceRepository>((ref) {
 final devicesProvider = FutureProvider<List<DeviceEntity>>((ref) async {
   final userId = ref.watch(authProvider.select((s) => s.user?.id));
   if (userId == null) return const [];
-  final res = await ref.watch(deviceRepositoryProvider).getDevices();
+  final res = await ref
+      .watch(deviceRepositoryProvider)
+      .getDevices(deviceCategory: 'CSI');
+  return res.when(
+    success: (data) => data,
+    failure: (f) => throw Exception(f.message),
+  );
+});
+
+final reminderDevicesProvider = FutureProvider<List<DeviceEntity>>((ref) async {
+  final userId = ref.watch(authProvider.select((s) => s.user?.id));
+  if (userId == null) return const [];
+  final res = await ref
+      .watch(deviceRepositoryProvider)
+      .getDevices(deviceCategory: 'REMINDER');
   return res.when(
     success: (data) => data,
     failure: (f) => throw Exception(f.message),

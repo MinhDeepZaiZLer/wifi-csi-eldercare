@@ -6,6 +6,7 @@ import '../../../../shared/widgets/state_views.dart';
 import '../../../care/domain/entities/care_entities.dart';
 import '../../../care/presentation/pages/elderly_form_page.dart';
 import '../../../care/presentation/providers/care_provider.dart';
+import '../../../medication/presentation/providers/medication_provider.dart';
 import '../../domain/entities/device_entity.dart';
 import '../providers/device_provider.dart';
 
@@ -125,6 +126,7 @@ class DevicesPage extends ConsumerWidget {
     final nameCtrl = TextEditingController();
     final typeCtrl = TextEditingController(text: 'ESP32_CSI');
     final thingsBoardDeviceIdCtrl = TextEditingController();
+    String deviceCategory = 'CSI';
     String? selectedRoomId;
     final initialRooms = ref.read(careProvider).rooms;
     if (initialRooms.isNotEmpty) {
@@ -147,7 +149,7 @@ class DevicesPage extends ConsumerWidget {
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(24),
             ),
-            title: const Text('Đăng ký thiết bị ESP32'),
+            title: const Text('Đăng ký thiết bị'),
             content: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -172,8 +174,27 @@ class DevicesPage extends ConsumerWidget {
                   TextField(
                     controller: typeCtrl,
                     decoration: const InputDecoration(
-                      labelText: 'Loại thiết bị',
+                      labelText: 'Model / loại phần cứng',
                     ),
+                  ),
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<String>(
+                    initialValue: deviceCategory,
+                    decoration: const InputDecoration(
+                      labelText: 'Phân loại thiết bị',
+                    ),
+                    items: const [
+                      DropdownMenuItem(value: 'CSI', child: Text('WiFi CSI')),
+                      DropdownMenuItem(
+                        value: 'REMINDER',
+                        child: Text('Nhắc thuốc'),
+                      ),
+                    ],
+                    onChanged: (value) {
+                      if (value != null) {
+                        setStateDialog(() => deviceCategory = value);
+                      }
+                    },
                   ),
                   const SizedBox(height: 10),
                   TextField(
@@ -300,6 +321,7 @@ class DevicesPage extends ConsumerWidget {
                     hardwareId: hwCtrl.text.trim(),
                     deviceName: nameCtrl.text.trim(),
                     deviceType: typeCtrl.text.trim(),
+                    deviceCategory: deviceCategory,
                     thingsboardDeviceId: thingsBoardDeviceId.isEmpty
                         ? null
                         : thingsBoardDeviceId,
@@ -311,8 +333,24 @@ class DevicesPage extends ConsumerWidget {
                           deviceId: created.id,
                           roomId: selectedRoomId!,
                         );
-                        assignRes.when(
-                          success: (_) {},
+                        await assignRes.when(
+                          success: (_) async {
+                            if (deviceCategory == 'REMINDER' &&
+                                elderly != null) {
+                              final syncError = await ref
+                                  .read(medicationProvider.notifier)
+                                  .syncSchedulesForElderly(elderly.id);
+                              if (syncError != null && context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      'Đã gán thiết bị nhưng không đồng bộ được lịch: $syncError',
+                                    ),
+                                  ),
+                                );
+                              }
+                            }
+                          },
                           failure: (f) {
                             if (context.mounted) {
                               ScaffoldMessenger.of(context).showSnackBar(
@@ -324,6 +362,7 @@ class DevicesPage extends ConsumerWidget {
                       }
                       if (ctx.mounted) Navigator.pop(ctx);
                       ref.invalidate(devicesProvider);
+                      ref.invalidate(reminderDevicesProvider);
                     },
                     failure: (f) {
                       if (ctx.mounted) Navigator.pop(ctx);
@@ -378,7 +417,20 @@ class DevicesPage extends ConsumerWidget {
                 const SizedBox(height: 10),
                 TextField(
                   controller: typeCtrl,
-                  decoration: const InputDecoration(labelText: 'Loại thiết bị'),
+                  decoration: const InputDecoration(
+                    labelText: 'Model / loại phần cứng',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                InputDecorator(
+                  decoration: const InputDecoration(
+                    labelText: 'Phân loại thiết bị',
+                  ),
+                  child: Text(
+                    device.deviceCategory == 'REMINDER'
+                        ? 'Nhắc thuốc'
+                        : 'WiFi CSI',
+                  ),
                 ),
                 const SizedBox(height: 10),
                 DropdownButtonFormField<String>(
@@ -428,6 +480,7 @@ class DevicesPage extends ConsumerWidget {
                   success: (_) {
                     Navigator.pop(ctx);
                     ref.invalidate(devicesProvider);
+                    ref.invalidate(reminderDevicesProvider);
                     if (context.mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(content: Text('Đã cập nhật thiết bị')),
@@ -670,7 +723,7 @@ class DevicesPage extends ConsumerWidget {
                         icon: Icons.router_rounded,
                         title: 'Chưa có thiết bị',
                         subtitle:
-                            'Đăng ký ESP32 WiFi CSI và gán vào phòng của người thân.',
+                            'Đăng ký thiết bị WiFi CSI hoặc reminder và gán vào phòng của người thân.',
                         action: NavyCtaButton(
                           label: 'Thêm thiết bị',
                           onPressed: () =>

@@ -9,9 +9,17 @@ class DeviceRepositoryImpl implements DeviceRepository {
   DeviceRepositoryImpl(this._remote);
 
   @override
-  Future<Result<List<DeviceEntity>>> getDevices({String? status}) async {
+  Future<Result<List<DeviceEntity>>> getDevices({
+    String? status,
+    String? deviceCategory,
+  }) async {
     try {
-      return Success(await _remote.getDevices(status: status));
+      return Success(
+        await _remote.getDevices(
+          status: status,
+          deviceCategory: deviceCategory,
+        ),
+      );
     } catch (e) {
       return Err(DioClient.mapDioError(e));
     }
@@ -22,6 +30,7 @@ class DeviceRepositoryImpl implements DeviceRepository {
     required String hardwareId,
     required String deviceName,
     String? deviceType,
+    String? deviceCategory,
     String? thingsboardDeviceId,
   }) async {
     try {
@@ -30,6 +39,7 @@ class DeviceRepositoryImpl implements DeviceRepository {
           hardwareId: hardwareId,
           deviceName: deviceName,
           deviceType: deviceType,
+          deviceCategory: deviceCategory,
           thingsboardDeviceId: thingsboardDeviceId,
         ),
       );

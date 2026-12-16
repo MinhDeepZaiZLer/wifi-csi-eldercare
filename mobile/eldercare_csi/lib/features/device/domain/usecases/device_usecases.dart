@@ -5,8 +5,11 @@ import '../repositories/device_repository.dart';
 class GetDevicesUseCase {
   final DeviceRepository _repo;
   GetDevicesUseCase(this._repo);
-  Future<Result<List<DeviceEntity>>> call({String? status}) =>
-      _repo.getDevices(status: status);
+  Future<Result<List<DeviceEntity>>> call({
+    String? status,
+    String? deviceCategory,
+  }) =>
+      _repo.getDevices(status: status, deviceCategory: deviceCategory);
 }
 
 class CreateDeviceUseCase {
@@ -16,12 +19,14 @@ class CreateDeviceUseCase {
     required String hardwareId,
     required String deviceName,
     String? deviceType,
+    String? deviceCategory,
     String? thingsboardDeviceId,
   }) =>
       _repo.createDevice(
         hardwareId: hardwareId,
         deviceName: deviceName,
         deviceType: deviceType,
+        deviceCategory: deviceCategory,
         thingsboardDeviceId: thingsboardDeviceId,
       );
 }

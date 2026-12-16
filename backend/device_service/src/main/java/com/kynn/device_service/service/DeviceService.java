@@ -8,6 +8,7 @@ import com.kynn.device_service.dto.ProvisionResponse;
 import com.kynn.device_service.dto.RoomDeviceResponse;
 import com.kynn.device_service.dto.UpdateDeviceRequest;
 import com.kynn.device_service.entity.Device;
+import com.kynn.device_service.entity.DeviceCategory;
 import com.kynn.device_service.entity.DeviceRoomAssignment;
 import com.kynn.device_service.exception.ConflictException;
 import com.kynn.device_service.exception.ResourceNotFoundException;
@@ -23,6 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @Service
@@ -63,24 +65,43 @@ public class DeviceService {
         if (request.deviceType() != null && !request.deviceType().isBlank()) {
             device.setDeviceType(request.deviceType().trim());
         }
+        if (request.deviceCategory() != null) {
+            device.setDeviceCategory(request.deviceCategory());
+        }
         device.setStatus("ACTIVE");
 
-        return toDeviceResponse(deviceRepository.save(device));
+        Device saved = deviceRepository.save(device);
+        syncDeviceCategoryAttribute(saved);
+        return toDeviceResponse(saved);
     }
 
     @Transactional(readOnly = true)
-    public List<DeviceResponse> listDevices(String status) {
+    public List<DeviceResponse> listDevices(String status, DeviceCategory deviceCategory) {
         UUID currentUserId = UserContext.getCurrentUserId().orElse(null);
         boolean hasStatus = status != null && !status.isBlank();
+        String normalizedStatus = hasStatus ? status.trim() : null;
         List<Device> devices;
         if (currentUserId != null) {
-            devices = hasStatus
-                    ? deviceRepository.findByOwnerUserIdAndStatus(currentUserId, status.trim())
-                    : deviceRepository.findByOwnerUserId(currentUserId);
+            if (deviceCategory != null && hasStatus) {
+                devices = deviceRepository.findByOwnerUserIdAndStatusAndDeviceCategory(
+                        currentUserId, normalizedStatus, deviceCategory);
+            } else if (deviceCategory != null) {
+                devices = deviceRepository.findByOwnerUserIdAndDeviceCategory(currentUserId, deviceCategory);
+            } else if (hasStatus) {
+                devices = deviceRepository.findByOwnerUserIdAndStatus(currentUserId, normalizedStatus);
+            } else {
+                devices = deviceRepository.findByOwnerUserId(currentUserId);
+            }
         } else {
-            devices = hasStatus
-                    ? deviceRepository.findByStatus(status.trim())
-                    : deviceRepository.findAll();
+            if (deviceCategory != null && hasStatus) {
+                devices = deviceRepository.findByStatusAndDeviceCategory(normalizedStatus, deviceCategory);
+            } else if (deviceCategory != null) {
+                devices = deviceRepository.findByDeviceCategory(deviceCategory);
+            } else if (hasStatus) {
+                devices = deviceRepository.findByStatus(normalizedStatus);
+            } else {
+                devices = deviceRepository.findAll();
+            }
         }
         return devices.stream().map(this::toDeviceResponse).toList();
     }
@@ -235,6 +256,7 @@ public class DeviceService {
         TbDevice tbDevice = created.get();
         device.setThingsboardDeviceId(tbDevice.id());
         deviceRepository.save(device);
+        syncDeviceCategoryAttribute(device);
 
         TbCredentials credentials = thingsBoardClient.getDeviceCredentials(tbDevice.id()).orElse(null);
 
@@ -270,12 +292,27 @@ public class DeviceService {
                 device.getThingsboardDeviceId(),
                 device.getDeviceName(),
                 device.getDeviceType(),
+                device.getDeviceCategory(),
+                getOnlineStatus(device),
                 device.getStatus(),
                 currentRoomId,
                 device.getLastConnectedAt(),
                 device.getCreatedAt(),
                 device.getUpdatedAt()
         );
+    }
+
+    private String getOnlineStatus(Device device) {
+        if (device.getDeviceCategory() != DeviceCategory.REMINDER) {
+            return null;
+        }
+        UUID thingsboardDeviceId = device.getThingsboardDeviceId();
+        if (thingsboardDeviceId == null) {
+            return "UNKNOWN";
+        }
+        return thingsBoardClient.getDeviceActive(thingsboardDeviceId)
+                .map(active -> active ? "ONLINE" : "OFFLINE")
+                .orElse("UNKNOWN");
     }
 
     private RoomDeviceResponse toRoomDeviceResponse(Device device) {
@@ -285,8 +322,27 @@ public class DeviceService {
                 device.getThingsboardDeviceId(),
                 device.getDeviceName(),
                 device.getDeviceType(),
+                device.getDeviceCategory(),
                 device.getStatus()
         );
+    }
+
+    private void syncDeviceCategoryAttribute(Device device) {
+        UUID thingsboardDeviceId = device.getThingsboardDeviceId();
+        if (thingsboardDeviceId == null) {
+            return;
+        }
+        String category = device.getDeviceCategory().name();
+        String role = device.getDeviceCategory() == DeviceCategory.REMINDER
+                ? "medication-reminder"
+                : "wifi-csi";
+        if (!thingsBoardClient.saveDeviceAttributes(
+                thingsboardDeviceId,
+                "SERVER_SCOPE",
+                Map.of("deviceCategory", category, "deviceRole", role))) {
+            log.warn("Không đồng bộ được phân loại {} lên ThingsBoard cho thiết bị {}",
+                    category, device.getId());
+        }
     }
 
     private DeviceAssignmentResponse toAssignmentResponse(DeviceRoomAssignment assignment) {

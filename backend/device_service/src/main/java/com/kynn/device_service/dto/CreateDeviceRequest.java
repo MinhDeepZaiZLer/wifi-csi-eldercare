@@ -2,6 +2,7 @@ package com.kynn.device_service.dto;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
+import com.kynn.device_service.entity.DeviceCategory;
 
 import java.util.UUID;
 
@@ -21,6 +22,8 @@ public record CreateDeviceRequest(
         String deviceName,
 
         @Size(max = 50, message = "deviceType toi da 50 ky tu")
-        String deviceType
+        String deviceType,
+
+        DeviceCategory deviceCategory
 ) {
 }

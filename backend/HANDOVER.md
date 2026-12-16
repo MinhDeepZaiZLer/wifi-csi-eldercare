@@ -55,7 +55,8 @@ Tất cả biến môi trường nằm trong `backend/.env.example` (copy thành
   > `JWT_SECRET` **bắt buộc giống nhau** ở `identity_service` và `api_gateway`.
 - **Database:** `IDENTITY_DB_*`, `CARE_DB_*`, `DEVICE_DB_*`, `MONITORING_DB_*`, `EVENT_DB_*`, `NOTIFICATION_DB_*`.
 - **Medication (Software-first & Hardware toggle):**
-  - `MEDICATION_HARDWARE_SYNC_ENABLED=false` (mặc định `false`: nhắc thuốc chạy hoàn toàn qua phần mềm).
+  - `MEDICATION_HARDWARE_SYNC_ENABLED=true` trong `.env.example` và `care_service`; phần mềm vẫn tạo notification/log như trước.
+  - RPC phần cứng chỉ gửi tới thiết bị có `device_category=REMINDER` đang `ACTIVE`, không fallback sang CSI.
   - `MEDICATION_MISSED_GRACE_MINUTES=60` (thời gian ân hạn trước khi chuyển `PENDING` → `MISSED`).
 - **Eureka:** `EUREKA_SERVER_URL` (mặc định `http://localhost:8761/eureka`).
 - **FCM (Notification Service):** `FCM_ENABLED=false` (dev mặc định log-only), `FCM_ENDPOINT`, `FCM_BEARER_TOKEN`.
@@ -131,11 +132,11 @@ Hoặc chạy chế độ dev từng service bằng Maven: `.\mvnw.cmd spring-bo
 
 ### 6.2. Cách bật nhắc thuốc qua phần cứng (ESP32 / ThingsBoard) đơn giản nhất
 - Toàn bộ giao tiếp đẩy lịch xuống phần cứng được trừu tượng hóa qua interface `MedicationHardwareChannel`:
-  - Khi `MEDICATION_HARDWARE_SYNC_ENABLED=false` (hiện tại): dùng `SoftwareOnlyHardwareChannel` (no-op, không gọi ThingsBoard).
-  - **Khi triển khai phần cứng sau này:** chỉ cần:
-    1. Đổi `MEDICATION_HARDWARE_SYNC_ENABLED=true` trong `backend/.env` (`ThingsBoardHardwareChannel` tự động kích hoạt).
-    2. Gọi `POST /api/v1/medication-schedules/{id}/sync` để đẩy RPC `setMedicationSchedule` xuống ESP32 qua ThingsBoard.
-    3. Cấu hình Rule Chain trên ThingsBoard trỏ về webhook sẵn có `POST /internal/integrations/thingsboard/medication-confirmations` — webhook này cập nhật thẳng vào bảng `medication_logs` dùng chung với phần mềm.
+  - Với `MEDICATION_HARDWARE_SYNC_ENABLED=false`, dùng `SoftwareOnlyHardwareChannel` (no-op, không gọi ThingsBoard).
+  - Với cấu hình hiện tại `true`, `ThingsBoardHardwareChannel` gửi RPC `setMedicationSchedule` chỉ đến reminder device đang hoạt động, được gán vào phòng thuộc nhà của người cao tuổi.
+  - Khi thêm/gán/provision reminder device, app gọi `POST /api/v1/elderly/{id}/medication-schedules/sync` để gửi lại các lịch hiện có. Tạo/sửa/xóa lịch tiếp tục đồng bộ qua luồng hiện hữu.
+  - Thiết bị gửi `MEDICATION_CONFIRMATION` telemetry khi người dùng bấm nút xác nhận. Rule Chain chỉ cần chuyển telemetry này tới webhook sẵn có `POST /internal/integrations/thingsboard/medication-confirmations`; RPC lịch thuốc không cần Rule Chain riêng.
+  - Device category được lưu trong `devices.device_category` (`CSI` mặc định, `REMINDER` cho thiết bị thuốc) và đồng bộ thành SERVER_SCOPE attributes `deviceCategory` / `deviceRole` trên ThingsBoard.
 
 ---
 
@@ -166,10 +167,11 @@ Hoặc chạy chế độ dev từng service bằng Maven: `.\mvnw.cmd spring-bo
   - Cả hai webhook yêu cầu header `X-Webhook-Secret`; backend từ chối nếu secret chưa được cấu hình hoặc không khớp.
 - **Realtime:** `GET /api/v1/elderly/{id}/monitoring/stream` (SSE, yêu cầu JWT caregiver) gửi snapshot ban đầu, các thay đổi trạng thái/hoạt động, và sự kiện FALL tới app đang mở. `HEARTBEAT`/`ACTIVITY_UPDATE` đưa thiết bị ONLINE; khi không có heartbeat sau ngưỡng cấu hình, scheduler chuyển trạng thái sang OFFLINE.
 - **Public API:**
+  - `GET /api/v1/devices?deviceCategory=REMINDER` includes `onlineStatus`, read from the ThingsBoard device `active` SERVER_SCOPE attribute (`ONLINE`, `OFFLINE`, or `UNKNOWN`).
   - `GET /api/v1/devices/{id}/state`
   - `GET /api/v1/devices/{id}/status-history`
   - `GET /api/v1/elderly/{id}/activities` (lọc `activity`, `from`, `to`, phân trang)
-  - `GET /api/v1/elderly/{id}/devices/states`
+  - `GET /api/v1/elderly/{id}/devices/states` (mặc định chỉ CSI; `?deviceCategory=REMINDER` trả trạng thái reminder theo heartbeat)
 
 ### 7.5. Event Service (`event_service`, 8085, `event_db`)
 - **Bảng:** `fall_events`, `fall_event_transitions`, `sos_events`, `event_assignments` (`V1`…`V4`).

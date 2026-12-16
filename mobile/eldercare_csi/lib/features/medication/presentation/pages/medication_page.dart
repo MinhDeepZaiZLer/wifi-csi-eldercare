@@ -7,9 +7,15 @@ import '../../../../shared/widgets/foku_card.dart';
 import '../../../../shared/widgets/state_views.dart';
 import '../../../care/presentation/pages/elderly_form_page.dart';
 import '../../../care/presentation/providers/care_provider.dart';
+import '../../../device/presentation/widgets/reminder_devices_section.dart';
+import '../../../device/presentation/providers/device_provider.dart';
 import '../../domain/entities/medication_entities.dart';
 import '../providers/medication_provider.dart';
 import 'create_medication_page.dart';
+
+enum _MedicationSection { today, schedules, devices }
+
+enum _ScheduleFilter { all, active, paused }
 
 class MedicationPage extends ConsumerStatefulWidget {
   const MedicationPage({super.key});
@@ -20,6 +26,9 @@ class MedicationPage extends ConsumerStatefulWidget {
 
 class _MedicationPageState extends ConsumerState<MedicationPage> {
   DateTime _selectedDate = DateTime.now();
+  _MedicationSection _section = _MedicationSection.today;
+  _ScheduleFilter _scheduleFilter = _ScheduleFilter.all;
+  String _scheduleSearch = '';
 
   static const _weekdayLabels = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
   static const _weekdayNames = [
@@ -226,135 +235,345 @@ class _MedicationPageState extends ConsumerState<MedicationPage> {
     }
 
     final dayReminders = _remindersForSelectedDate(medication);
-    final activeSchedules = medication.schedules
-        .where((schedule) => schedule.status == 'ACTIVE')
-        .length;
 
     return SafeArea(
-      child: RefreshIndicator(
-        onRefresh: () => ref.read(medicationProvider.notifier).load(elderly.id),
-        child: ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(20, 14, 20, 30),
-          children: [
-            Row(
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
+            child: Row(
               children: [
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Nhắc uống thuốc',
+                        'Nhắc thuốc',
                         style: Theme.of(context).textTheme.headlineMedium,
                       ),
                       const SizedBox(height: 3),
                       Text(
                         elderly.fullName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: Theme.of(context).textTheme.bodyMedium,
                       ),
                     ],
                   ),
                 ),
-                IconButton.filledTonal(
-                  tooltip: 'Kiểm tra nhắc thuốc ngay',
-                  onPressed: () => _triggerCheck(elderly.id),
-                  icon: const Icon(Icons.notifications_active_outlined),
-                ),
-                const SizedBox(width: 8),
-                FilledButton.icon(
-                  onPressed: () => _createSchedule(elderly.id),
-                  icon: const Icon(Icons.add_rounded),
-                  label: const Text('Thêm lịch'),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.navyCta,
-                    minimumSize: const Size(0, 46),
+                if (_section != _MedicationSection.devices)
+                  FilledButton.icon(
+                    onPressed: () => _createSchedule(elderly.id),
+                    icon: const Icon(Icons.add_rounded, size: 19),
+                    label: const Text('Thêm lịch'),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.navyCta,
+                      minimumSize: const Size(0, 44),
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                    ),
                   ),
-                ),
               ],
             ),
-            if (medication.error != null) ...[
-              const SizedBox(height: 14),
-              ErrorRetryView(
-                message: medication.error!,
-                onRetry: () =>
-                    ref.read(medicationProvider.notifier).load(elderly.id),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+            child: SegmentedButton<_MedicationSection>(
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(
+                  value: _MedicationSection.today,
+                  icon: Icon(Icons.today_outlined),
+                  label: Text('Hôm nay'),
+                ),
+                ButtonSegment(
+                  value: _MedicationSection.schedules,
+                  icon: Icon(Icons.medication_outlined),
+                  label: Text('Thuốc'),
+                ),
+                ButtonSegment(
+                  value: _MedicationSection.devices,
+                  icon: Icon(Icons.notifications_active_outlined),
+                  label: Text('Thiết bị'),
+                ),
+              ],
+              selected: {_section},
+              onSelectionChanged: (selection) =>
+                  setState(() => _section = selection.first),
+            ),
+          ),
+          Expanded(
+            child: switch (_section) {
+              _MedicationSection.today => _buildTodaySection(
+                elderly.id,
+                medication,
+                dayReminders,
+              ),
+              _MedicationSection.schedules => _buildSchedulesSection(
+                elderly.id,
+                medication,
+              ),
+              _MedicationSection.devices => _buildDevicesSection(elderly.id),
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _refresh(String elderlyId) async {
+    await ref.read(medicationProvider.notifier).load(elderlyId);
+    ref.invalidate(reminderDevicesProvider);
+  }
+
+  Widget _buildTodaySection(
+    String elderlyId,
+    MedicationState medication,
+    List<_DoseReminder> dayReminders,
+  ) {
+    return RefreshIndicator(
+      onRefresh: () => _refresh(elderlyId),
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+        children: [
+          if (medication.error != null) ...[
+            ErrorRetryView(
+              message: medication.error!,
+              onRetry: () =>
+                  ref.read(medicationProvider.notifier).load(elderlyId),
+            ),
+            const SizedBox(height: 16),
+          ],
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  _isSameDay(_selectedDate, DateTime.now())
+                      ? 'Lịch uống hôm nay'
+                      : 'Lịch uống trong ngày',
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+              ),
+              TextButton.icon(
+                onPressed: () => _triggerCheck(elderlyId),
+                icon: const Icon(Icons.notifications_active_outlined, size: 18),
+                label: const Text('Kiểm tra'),
               ),
             ],
-            const SizedBox(height: 20),
-            _buildCalendarCard(context),
-            const SizedBox(height: 22),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    _isSameDay(_selectedDate, DateTime.now())
-                        ? 'Nhắc hôm nay'
-                        : 'Nhắc trong ngày',
-                    style: Theme.of(context).textTheme.titleLarge,
-                  ),
-                ),
-                Text(
-                  '${dayReminders.length} lần',
-                  style: const TextStyle(
-                    color: AppColors.textSecondary,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
+          ),
+          Text(
+            '${_weekdayNames[_selectedDate.weekday % 7]}, ${DateFormat('dd/MM/yyyy').format(_selectedDate)}',
+            style: const TextStyle(
+              color: AppColors.textSecondary,
+              fontSize: 13,
             ),
-            const SizedBox(height: 4),
-            Text(
-              '${_weekdayNames[_selectedDate.weekday % 7]}, ${DateFormat('dd/MM/yyyy').format(_selectedDate)}',
-              style: const TextStyle(
-                color: AppColors.textSecondary,
-                fontSize: 13,
-              ),
-            ),
-            const SizedBox(height: 14),
-            if (medication.isLoading && medication.schedules.isEmpty)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 20),
-                child: LoadingView(),
-              )
-            else if (dayReminders.isEmpty)
-              _buildEmptyReminders(elderly.id)
-            else
-              ...dayReminders.asMap().entries.map(
-                (entry) => _buildTimelineItem(
-                  context,
-                  entry.value,
-                  entry.key,
-                  dayReminders.length,
-                  elderly.id,
+          ),
+          const SizedBox(height: 12),
+          _buildCalendarCard(context),
+          const SizedBox(height: 18),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Các lần uống',
+                  style: Theme.of(context).textTheme.titleMedium,
                 ),
               ),
-            const SizedBox(height: 24),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'Lịch thuốc',
-                    style: Theme.of(context).textTheme.titleLarge,
-                  ),
-                ),
-                Text(
-                  '$activeSchedules đang dùng',
-                  style: const TextStyle(
-                    color: AppColors.textSecondary,
-                    fontSize: 12,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            if (medication.schedules.isEmpty && medication.error == null)
-              _buildEmptySchedules(elderly.id)
-            else
-              ...medication.schedules.map(
-                (schedule) => _buildScheduleCard(schedule, elderly.id),
+              _StatusPill(
+                label: '${dayReminders.length} lần',
+                color: AppColors.primaryBlue,
               ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          if (medication.isLoading && medication.schedules.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 20),
+              child: LoadingView(),
+            )
+          else if (dayReminders.isEmpty)
+            _buildEmptyReminders(elderlyId)
+          else
+            ..._buildTimeline(context, dayReminders, elderlyId),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSchedulesSection(String elderlyId, MedicationState medication) {
+    final activeCount = medication.schedules
+        .where((schedule) => schedule.status == 'ACTIVE')
+        .length;
+    final filteredSchedules = _filterSchedules(medication.schedules);
+
+    return RefreshIndicator(
+      onRefresh: () => _refresh(elderlyId),
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+        children: [
+          if (medication.error != null) ...[
+            ErrorRetryView(
+              message: medication.error!,
+              onRetry: () =>
+                  ref.read(medicationProvider.notifier).load(elderlyId),
+            ),
+            const SizedBox(height: 16),
           ],
-        ),
+          Text(
+            'Danh sách thuốc',
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '$activeCount đang dùng · ${medication.schedules.length} lịch tất cả',
+            style: Theme.of(context).textTheme.bodyMedium,
+          ),
+          const SizedBox(height: 14),
+          TextField(
+            key: const ValueKey('medication-search-field'),
+            onChanged: (value) => setState(() => _scheduleSearch = value),
+            decoration: InputDecoration(
+              hintText: 'Tìm theo tên thuốc, liều dùng...',
+              prefixIcon: const Icon(Icons.search_rounded),
+              suffixIcon: _scheduleSearch.isEmpty
+                  ? null
+                  : IconButton(
+                      tooltip: 'Xóa tìm kiếm',
+                      onPressed: () => setState(() => _scheduleSearch = ''),
+                      icon: const Icon(Icons.close_rounded),
+                    ),
+              contentPadding: const EdgeInsets.symmetric(vertical: 12),
+            ),
+          ),
+          const SizedBox(height: 12),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                _scheduleFilterChip(
+                  label: 'Tất cả',
+                  count: medication.schedules.length,
+                  filter: _ScheduleFilter.all,
+                ),
+                const SizedBox(width: 8),
+                _scheduleFilterChip(
+                  label: 'Đang dùng',
+                  count: activeCount,
+                  filter: _ScheduleFilter.active,
+                ),
+                const SizedBox(width: 8),
+                _scheduleFilterChip(
+                  label: 'Tạm dừng',
+                  count: medication.schedules.length - activeCount,
+                  filter: _ScheduleFilter.paused,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          if (medication.schedules.isEmpty && medication.error == null)
+            _buildEmptySchedules(elderlyId)
+          else if (medication.schedules.isNotEmpty && filteredSchedules.isEmpty)
+            _buildNoMatchingSchedules()
+          else if (medication.schedules.isNotEmpty)
+            ...filteredSchedules.map(
+              (schedule) => _buildScheduleCard(schedule, elderlyId),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _scheduleFilterChip({
+    required String label,
+    required int count,
+    required _ScheduleFilter filter,
+  }) {
+    return ChoiceChip(
+      label: Text('$label $count'),
+      selected: _scheduleFilter == filter,
+      onSelected: (_) => setState(() => _scheduleFilter = filter),
+      selectedColor: AppColors.infoBlueSoft,
+      labelStyle: TextStyle(
+        color: _scheduleFilter == filter
+            ? AppColors.primaryBlue
+            : AppColors.textSecondary,
+        fontWeight: FontWeight.w600,
+        fontSize: 13,
+      ),
+      side: BorderSide(
+        color: _scheduleFilter == filter
+            ? AppColors.primaryBlue.withValues(alpha: 0.3)
+            : AppColors.border,
+      ),
+      showCheckmark: false,
+    );
+  }
+
+  List<MedicationScheduleEntity> _filterSchedules(
+    List<MedicationScheduleEntity> schedules,
+  ) {
+    final query = _scheduleSearch.trim().toLowerCase();
+    final filtered = schedules.where((schedule) {
+      final isActive = schedule.status == 'ACTIVE';
+      final matchesFilter = switch (_scheduleFilter) {
+        _ScheduleFilter.all => true,
+        _ScheduleFilter.active => isActive,
+        _ScheduleFilter.paused => !isActive,
+      };
+      final searchText = [
+        schedule.medicineName,
+        schedule.dosage ?? '',
+        schedule.instructions ?? '',
+      ].join(' ').toLowerCase();
+      return matchesFilter && (query.isEmpty || searchText.contains(query));
+    }).toList();
+
+    filtered.sort((first, second) {
+      final activeOrder = (second.status == 'ACTIVE' ? 1 : 0).compareTo(
+        first.status == 'ACTIVE' ? 1 : 0,
+      );
+      if (activeOrder != 0) return activeOrder;
+      return first.medicineName.toLowerCase().compareTo(
+        second.medicineName.toLowerCase(),
+      );
+    });
+    return filtered;
+  }
+
+  Widget _buildNoMatchingSchedules() {
+    return FokuCard(
+      color: AppColors.surfaceSoft,
+      child: Column(
+        children: [
+          const Icon(Icons.search_off_rounded, color: AppColors.textMuted),
+          const SizedBox(height: 8),
+          const Text(
+            'Không tìm thấy lịch thuốc phù hợp',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 8),
+          TextButton(
+            onPressed: () => setState(() {
+              _scheduleSearch = '';
+              _scheduleFilter = _ScheduleFilter.all;
+            }),
+            child: const Text('Xóa bộ lọc'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDevicesSection(String elderlyId) {
+    return RefreshIndicator(
+      onRefresh: () => _refresh(elderlyId),
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+        children: [ReminderDevicesSection(elderlyId: elderlyId)],
       ),
     );
   }
@@ -550,77 +769,131 @@ class _MedicationPageState extends ConsumerState<MedicationPage> {
     );
   }
 
+  List<Widget> _buildTimeline(
+    BuildContext context,
+    List<_DoseReminder> reminders,
+    String elderlyId,
+  ) {
+    final groupedByTime = <String, List<_DoseReminder>>{};
+    for (final dose in reminders) {
+      groupedByTime.putIfAbsent(dose.reminder.displayTime, () => []).add(dose);
+    }
+
+    final timeSlots = groupedByTime.entries.toList();
+    return timeSlots.asMap().entries.map((entry) {
+      return _buildTimelineItem(
+        context,
+        entry.value.key,
+        entry.value.value,
+        entry.key,
+        timeSlots.length,
+        elderlyId,
+      );
+    }).toList();
+  }
+
   Widget _buildTimelineItem(
     BuildContext context,
-    _DoseReminder dose,
+    String time,
+    List<_DoseReminder> doses,
     int index,
     int total,
     String elderlyId,
   ) {
-    final timeParts = dose.reminder.displayTime.split(':');
-    final hour = int.tryParse(timeParts.first) ?? 0;
-    final period = hour < 12 ? 'sáng' : 'chiều';
-    final displayHour = hour % 12 == 0 ? 12 : hour % 12;
+    final hour = int.tryParse(time.split(':').first) ?? 0;
+    final period = switch (hour) {
+      >= 5 && < 11 => 'Buổi sáng',
+      >= 11 && < 14 => 'Buổi trưa',
+      >= 14 && < 18 => 'Buổi chiều',
+      >= 18 && < 22 => 'Buổi tối',
+      _ => 'Ban đêm',
+    };
 
     return IntrinsicHeight(
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           SizedBox(
-            width: 54,
-            child: Padding(
-              padding: const EdgeInsets.only(top: 14, right: 7),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Text(
-                    '$displayHour:${timeParts.last}',
-                    style: const TextStyle(
-                      color: AppColors.textPrimary,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  Text(
-                    period,
-                    style: const TextStyle(
-                      color: AppColors.textMuted,
-                      fontSize: 11,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          SizedBox(
-            width: 18,
+            width: 76,
             child: Column(
               children: [
                 Container(
-                  width: 11,
-                  height: 11,
-                  margin: const EdgeInsets.only(top: 18),
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 5,
+                    vertical: 8,
+                  ),
                   decoration: BoxDecoration(
-                    color: AppColors.primaryBlue,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: Colors.white, width: 2),
-                    boxShadow: [
-                      BoxShadow(
-                        color: AppColors.primaryBlue.withValues(alpha: 0.25),
-                        blurRadius: 6,
+                    color: AppColors.infoBlueSoft,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Column(
+                    children: [
+                      Text(
+                        time,
+                        style: const TextStyle(
+                          color: AppColors.navyText,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        period,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: AppColors.primaryBlue,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ],
                   ),
                 ),
                 if (index < total - 1)
-                  Expanded(child: Container(width: 2, color: AppColors.border)),
+                  Expanded(
+                    child: Container(
+                      width: 2,
+                      margin: const EdgeInsets.symmetric(vertical: 6),
+                      color: AppColors.border,
+                    ),
+                  ),
               ],
             ),
           ),
+          const SizedBox(width: 10),
           Expanded(
             child: Padding(
               padding: const EdgeInsets.only(bottom: 12),
-              child: _buildDoseCard(dose, elderlyId),
+              child: FokuCard(
+                padding: const EdgeInsets.all(13),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (doses.length > 1) ...[
+                      Text(
+                        '${doses.length} thuốc trong cữ này',
+                        style: const TextStyle(
+                          color: AppColors.textSecondary,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                    ],
+                    ...doses.asMap().entries.expand((doseEntry) {
+                      return [
+                        if (doseEntry.key > 0) ...[
+                          const SizedBox(height: 10),
+                          const Divider(height: 1),
+                          const SizedBox(height: 10),
+                        ],
+                        _buildDoseCard(doseEntry.value, elderlyId),
+                      ];
+                    }),
+                  ],
+                ),
+              ),
             ),
           ),
         ],
@@ -648,92 +921,88 @@ class _MedicationPageState extends ConsumerState<MedicationPage> {
       _ => 'Theo lịch',
     };
 
-    return FokuCard(
-      padding: const EdgeInsets.all(14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: AppColors.safeGreenSoft,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: const Icon(
+                Icons.medication_rounded,
+                color: AppColors.safeGreen,
+                size: 20,
+              ),
+            ),
+            const SizedBox(width: 9),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    dose.schedule.medicineName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: AppColors.textPrimary,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    doseDetails.isEmpty ? 'Chưa ghi liều dùng' : doseDetails,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: AppColors.textSecondary,
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 6),
+            _StatusPill(label: statusText, color: statusColor),
+          ],
+        ),
+        if (log?.isPending == true) ...[
+          const SizedBox(height: 10),
           Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: AppColors.safeGreenSoft,
-                  borderRadius: BorderRadius.circular(13),
-                ),
-                child: const Icon(
-                  Icons.medication_rounded,
-                  color: AppColors.safeGreen,
-                ),
-              ),
-              const SizedBox(width: 10),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      dose.schedule.medicineName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: AppColors.textPrimary,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      doseDetails.isEmpty
-                          ? 'Liều dùng chưa được ghi chú'
-                          : doseDetails,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: AppColors.textSecondary,
-                        fontSize: 12,
-                      ),
-                    ),
-                  ],
+                child: OutlinedButton(
+                  onPressed: () => _skipLog(log!.id, elderlyId),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 38),
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                  ),
+                  child: const Text('Bỏ qua'),
                 ),
               ),
-              const SizedBox(width: 6),
-              _StatusPill(label: statusText, color: statusColor),
+              const SizedBox(width: 8),
+              Expanded(
+                child: FilledButton.icon(
+                  onPressed: () => _confirmLog(log!.id, elderlyId),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.safeGreen,
+                    minimumSize: const Size(0, 38),
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                  ),
+                  icon: const Icon(Icons.check_rounded, size: 18),
+                  label: const Text('Đã uống'),
+                ),
+              ),
             ],
           ),
-          if (log?.isPending == true) ...[
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: () => _skipLog(log!.id, elderlyId),
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: const Size(0, 40),
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                    ),
-                    child: const Text('Bỏ qua'),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: FilledButton.icon(
-                    onPressed: () => _confirmLog(log!.id, elderlyId),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.safeGreen,
-                      minimumSize: const Size(0, 40),
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                    ),
-                    icon: const Icon(Icons.check_rounded, size: 18),
-                    label: const Text('Đã uống'),
-                  ),
-                ),
-              ],
-            ),
-          ],
         ],
-      ),
+      ],
     );
   }
 
@@ -748,110 +1017,157 @@ class _MedicationPageState extends ConsumerState<MedicationPage> {
             .toList()
           ..sort();
     final active = schedule.status == 'ACTIVE';
+    final startDate = DateTime.tryParse(schedule.startDate);
+    final endDate = DateTime.tryParse(schedule.endDate ?? '');
+    final dateRange = [
+      if (startDate != null) DateFormat('dd/MM/yyyy').format(startDate),
+      endDate == null
+          ? 'Không thời hạn'
+          : DateFormat('dd/MM/yyyy').format(endDate),
+    ].join(' – ');
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
-      child: FokuCard(
-        padding: const EdgeInsets.all(15),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Container(
-                  width: 42,
-                  height: 42,
-                  decoration: BoxDecoration(
-                    color: active
-                        ? AppColors.infoBlueSoft
-                        : AppColors.background,
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: Icon(
-                    Icons.medication_rounded,
-                    color: active ? AppColors.primaryBlue : AppColors.textMuted,
-                  ),
-                ),
-                const SizedBox(width: 11),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        schedule.medicineName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        schedule.dosage?.isNotEmpty == true
-                            ? schedule.dosage!
-                            : 'Chưa có thông tin liều dùng',
-                        style: const TextStyle(
-                          color: AppColors.textSecondary,
-                          fontSize: 12,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                IconButton(
-                  tooltip: 'Chỉnh sửa lịch',
-                  onPressed: () => _openSchedule(schedule, elderlyId),
-                  icon: const Icon(Icons.edit_outlined),
-                ),
-                PopupMenuButton<String>(
-                  tooltip: 'Tùy chọn lịch thuốc',
-                  onSelected: (value) {
-                    if (value == 'delete') {
-                      _deleteSchedule(schedule, elderlyId);
-                    }
-                  },
-                  itemBuilder: (context) => const [
-                    PopupMenuItem(
-                      value: 'delete',
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.delete_outline_rounded,
-                            color: AppColors.dangerRed,
-                          ),
-                          SizedBox(width: 8),
-                          Text('Xóa lịch'),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ],
+      child: Material(
+        color: Colors.transparent,
+        child: FokuCard(
+          padding: EdgeInsets.zero,
+          child: ExpansionTile(
+            tilePadding: const EdgeInsets.symmetric(
+              horizontal: 14,
+              vertical: 6,
             ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 7,
-              runSpacing: 7,
+            childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(24),
+            ),
+            collapsedShape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(24),
+            ),
+            leading: Container(
+              width: 42,
+              height: 42,
+              decoration: BoxDecoration(
+                color: active ? AppColors.infoBlueSoft : AppColors.background,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Icon(
+                Icons.medication_rounded,
+                color: active ? AppColors.primaryBlue : AppColors.textMuted,
+              ),
+            ),
+            title: Row(
               children: [
-                ...times.map((time) => _TimePill(time: time)),
+                Expanded(
+                  child: Text(
+                    schedule.medicineName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
                 _StatusPill(
-                  label: active ? 'Đang dùng' : 'Đã tạm dừng',
+                  label: active ? 'Đang dùng' : 'Tạm dừng',
                   color: active ? AppColors.safeGreen : AppColors.textMuted,
                 ),
               ],
             ),
-            if (schedule.instructions?.isNotEmpty == true) ...[
-              const SizedBox(height: 10),
-              Text(
-                schedule.instructions!,
+            subtitle: Padding(
+              padding: const EdgeInsets.only(top: 3),
+              child: Text(
+                '${schedule.dosage?.isNotEmpty == true ? schedule.dosage : 'Chưa có liều'} · ${times.length} giờ nhắc',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
                   color: AppColors.textSecondary,
                   fontSize: 12,
                 ),
               ),
+            ),
+            children: [
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'Giờ nhắc',
+                  style: Theme.of(context).textTheme.labelMedium,
+                ),
+              ),
+              const SizedBox(height: 7),
+              if (times.isEmpty)
+                const Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'Chưa có giờ nhắc đang bật',
+                    style: TextStyle(
+                      color: AppColors.textSecondary,
+                      fontSize: 12,
+                    ),
+                  ),
+                )
+              else
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Wrap(
+                    spacing: 7,
+                    runSpacing: 7,
+                    children: times
+                        .map((time) => _TimePill(time: time))
+                        .toList(),
+                  ),
+                ),
+              const SizedBox(height: 10),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'Thời gian: $dateRange',
+                  style: const TextStyle(
+                    color: AppColors.textSecondary,
+                    fontSize: 12,
+                  ),
+                ),
+              ),
+              if (schedule.instructions?.isNotEmpty == true) ...[
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    schedule.instructions!,
+                    style: const TextStyle(
+                      color: AppColors.textSecondary,
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () => _openSchedule(schedule, elderlyId),
+                      icon: const Icon(Icons.edit_outlined, size: 18),
+                      label: const Text('Sửa lịch'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextButton.icon(
+                      onPressed: () => _deleteSchedule(schedule, elderlyId),
+                      style: TextButton.styleFrom(
+                        foregroundColor: AppColors.dangerRed,
+                      ),
+                      icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                      label: const Text('Xóa'),
+                    ),
+                  ),
+                ],
+              ),
             ],
-          ],
+          ),
         ),
       ),
     );

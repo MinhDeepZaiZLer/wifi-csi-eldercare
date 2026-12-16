@@ -70,6 +70,11 @@ public class MedicationController {
         return medicationSyncService.syncSchedule(id);
     }
 
+    @PostMapping("/elderly/{id}/medication-schedules/sync")
+    public List<SyncResultResponse> syncAllForElderly(@PathVariable UUID id) {
+        return medicationSyncService.syncSchedulesForElderly(id);
+    }
+
     @PostMapping("/medication-logs/{id}/confirm")
     public MedicationLogResponse confirm(@PathVariable UUID id,
                                          @RequestBody(required = false) ConfirmMedicationRequest request) {

@@ -20,6 +20,16 @@ class MedicationRepositoryImpl implements MedicationRepository {
   }
 
   @override
+  Future<Result<void>> syncSchedulesForElderly(String elderlyId) async {
+    try {
+      await _remote.syncSchedulesForElderly(elderlyId);
+      return const Success(null);
+    } catch (e) {
+      return Err(DioClient.mapDioError(e));
+    }
+  }
+
+  @override
   Future<Result<MedicationScheduleEntity>> createSchedule({
     required String elderlyId,
     required String medicineName,

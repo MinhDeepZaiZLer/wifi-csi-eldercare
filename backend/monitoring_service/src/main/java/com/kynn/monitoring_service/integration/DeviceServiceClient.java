@@ -75,6 +75,23 @@ public class DeviceServiceClient {
         }
     }
 
-    public record DeviceDto(UUID id, String hardwareId, UUID thingsboardDeviceId, String deviceName, String deviceType, String status) {}
+    public record DeviceDto(
+            UUID id,
+            String hardwareId,
+            UUID thingsboardDeviceId,
+            String deviceName,
+            String deviceType,
+            String status,
+            String deviceCategory) {
+        public DeviceDto(
+                UUID id,
+                String hardwareId,
+                UUID thingsboardDeviceId,
+                String deviceName,
+                String deviceType,
+                String status) {
+            this(id, hardwareId, thingsboardDeviceId, deviceName, deviceType, status, "CSI");
+        }
+    }
     public record RoomAssignmentDto(UUID id, UUID deviceId, UUID roomId) {}
 }

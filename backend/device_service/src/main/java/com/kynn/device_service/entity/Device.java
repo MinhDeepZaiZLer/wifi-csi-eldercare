@@ -2,6 +2,8 @@ package com.kynn.device_service.entity;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -45,6 +47,10 @@ public class Device {
     @Column(name = "device_type", nullable = false, length = 50)
     private String deviceType = "ESP32";
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "device_category", nullable = false, length = 20)
+    private DeviceCategory deviceCategory = DeviceCategory.CSI;
+
     @Column(name = "status", nullable = false, length = 20)
     private String status = "ACTIVE";
 
@@ -66,6 +72,9 @@ public class Device {
         updatedAt = now;
         if (deviceType == null || deviceType.isBlank()) {
             deviceType = "ESP32";
+        }
+        if (deviceCategory == null) {
+            deviceCategory = DeviceCategory.CSI;
         }
         if (status == null || status.isBlank()) {
             status = "ACTIVE";

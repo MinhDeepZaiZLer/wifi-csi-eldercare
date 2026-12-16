@@ -64,6 +64,22 @@ Expected log: `tb_client: MQTT connected` followed by `tb_sim: sim 1/8: state=wa
 No backend changes are needed: the device just needs to appear in TB Cloud with
 the telemetry keys listed in `telemetry-schema.md`.
 
+### Path C: medication reminder ESP32
+
+The reminder device uses the same ThingsBoard `default` MQTT profile. Create or
+select it in ThingsBoard, register it in the app as category **Nhắc thuốc**
+(`REMINDER`), and assign it to the elderly person's room. The backend writes
+`deviceCategory=REMINDER` and `deviceRole=medication-reminder` in SERVER_SCOPE;
+the existing `csi-reminder-room-01` device is already tagged this way.
+
+Build `firmware\esp32-csi-reminder` and configure WiFi, MQTT host/port/TLS,
+device access token, LED GPIO, and optional confirmation-button GPIO in
+menuconfig. The backend sends `setMedicationSchedule` over one-way RPC, so no
+new ThingsBoard Rule Chain is required to receive schedules. The device's
+ThingsBoard connectivity attributes provide its online/offline status. For
+physical-button confirmations, the Rule Chain must forward
+`MEDICATION_CONFIRMATION` telemetry to the backend confirmation webhook.
+
 ## 4. Verify data
 
 Device → **Latest telemetry** should show `rssi`, `pps`, `motion`, `presence`,

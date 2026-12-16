@@ -2,11 +2,15 @@ import '../../../../core/error/result.dart';
 import '../entities/device_entity.dart';
 
 abstract class DeviceRepository {
-  Future<Result<List<DeviceEntity>>> getDevices({String? status});
+  Future<Result<List<DeviceEntity>>> getDevices({
+    String? status,
+    String? deviceCategory,
+  });
   Future<Result<DeviceEntity>> createDevice({
     required String hardwareId,
     required String deviceName,
     String? deviceType,
+    String? deviceCategory,
     String? thingsboardDeviceId,
   });
   Future<Result<DeviceEntity>> updateDevice({

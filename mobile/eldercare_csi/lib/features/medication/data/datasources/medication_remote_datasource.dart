@@ -17,6 +17,10 @@ class MedicationRemoteDataSource {
         .toList();
   }
 
+  Future<void> syncSchedulesForElderly(String elderlyId) async {
+    await _dio.post(ApiEndpoints.syncElderlyMedicationSchedules(elderlyId));
+  }
+
   Future<MedicationScheduleModel> createSchedule({
     required String elderlyId,
     required String medicineName,

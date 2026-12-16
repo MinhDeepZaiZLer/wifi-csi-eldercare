@@ -34,6 +34,8 @@ class ApiEndpoints {
   // Care Service - Medications
   static String elderlyMedicationSchedules(String elderlyId) =>
       '/api/v1/elderly/$elderlyId/medication-schedules';
+  static String syncElderlyMedicationSchedules(String elderlyId) =>
+      '/api/v1/elderly/$elderlyId/medication-schedules/sync';
   static String medicationScheduleById(String id) =>
       '/api/v1/medication-schedules/$id';
   static String syncMedicationSchedule(String id) =>

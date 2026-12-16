@@ -20,7 +20,7 @@ lib/
 ├── features/
 │   ├── auth/            # Đăng nhập, đăng ký, khôi phục phiên, đăng xuất
 │   ├── care/            # Hồ sơ người cao tuổi, Nhà & Phòng
-│   ├── device/          # Đăng ký thiết bị ESP32 & gán thiết bị vào phòng
+│   ├── device/          # Đăng ký CSI/reminder device & gán thiết bị vào phòng
 │   ├── monitoring/      # Trạng thái thiết bị realtime & lịch sử hoạt động WiFi CSI
 │   ├── event/           # Cảnh báo té ngã (state machine) & nút SOS khẩn cấp
 │   ├── medication/      # Lịch uống thuốc, khung giờ nhắc, nhật ký Confirm/Skip/Trigger
@@ -94,16 +94,17 @@ flutter run
 3. Nút SOS gửi `POST /api/v1/elderly/{id}/sos` và có thể xác nhận xử lý bằng `POST /api/v1/sos/{id}/resolve`.
 
 ### 3.4. Luồng Nhắc uống thuốc (`MedicationPage` & `CreateMedicationPage`)
-1. Tab **Thuốc** có lịch tuần để chọn ngày, timeline các lần nhắc theo giờ và danh sách lịch thuốc; trạng thái log (`PENDING`, `TAKEN`, `SKIPPED`, `MISSED`) được hiển thị ngay trên từng lần nhắc.
-2. Với các lượt `PENDING`, người dùng bấm **"Đã uống"** (`POST /api/v1/medication-logs/{id}/confirm`) hoặc **"Bỏ qua"** (`POST /api/v1/medication-logs/{id}/skip`).
-3. Nút chuông trên góc phải gọi `POST /api/v1/elderly/{id}/medication-reminders/trigger-check` để kích hoạt scheduler kiểm tra nhắc thuốc ngay khi demo.
-4. Nút **Thêm lịch** mở `CreateMedicationPage` để tạo lịch. Từ thẻ lịch, nút sửa mở cùng form ở chế độ chỉnh sửa; người dùng có thể cập nhật tên thuốc, liều dùng, hướng dẫn, thời hạn, trạng thái bật/tạm dừng và giờ nhắc qua `PUT /api/v1/medication-schedules/{id}`.
+1. Tab **Thuốc** hiển thị thiết bị `deviceCategory=REMINDER` cùng trạng thái Online/Offline đọc từ thuộc tính kết nối `active` của ThingsBoard; có thể làm mới trạng thái. Màn **Giám sát** và lịch sử hoạt động chỉ lấy CSI. Tab Thuốc cho phép đăng ký, provision ThingsBoard và gán phòng. Khi thêm/provision/gán thiết bị, app yêu cầu backend gửi lại các lịch thuốc hiện có.
+2. Tab **Thuốc** có lịch tuần để chọn ngày, timeline các lần nhắc theo giờ và danh sách lịch thuốc; trạng thái log (`PENDING`, `TAKEN`, `SKIPPED`, `MISSED`) được hiển thị ngay trên từng lần nhắc.
+3. Với các lượt `PENDING`, người dùng bấm **"Đã uống"** (`POST /api/v1/medication-logs/{id}/confirm`) hoặc **"Bỏ qua"** (`POST /api/v1/medication-logs/{id}/skip`).
+4. Nút chuông trên góc phải gọi `POST /api/v1/elderly/{id}/medication-reminders/trigger-check` để kích hoạt scheduler kiểm tra nhắc thuốc ngay khi demo.
+5. Nút **Thêm lịch** mở `CreateMedicationPage` để tạo lịch. Từ thẻ lịch, nút sửa mở cùng form ở chế độ chỉnh sửa; người dùng có thể cập nhật tên thuốc, liều dùng, hướng dẫn, thời hạn, trạng thái bật/tạm dừng và giờ nhắc qua `PUT /api/v1/medication-schedules/{id}`.
 
 ### 3.5. Luồng Quản lý Hồ sơ, Nhà/Phòng & Thiết bị (`CareHubPage` & `DevicesPage`)
 - Tab **Cài đặt** cho phép:
   - Tạo mới (`POST /api/v1/elderly`) hoặc chuyển đổi người thân đang theo dõi.
   - Tạo Nhà (`POST /api/v1/elderly/{id}/home`) và Phòng (`POST /api/v1/homes/{homeId}/rooms`).
-  - Vào `DevicesPage` để đăng ký thiết bị ESP32 (`POST /api/v1/devices`) và gán thiết bị vào phòng (`POST /api/v1/devices/{id}/assign-room`).
+  - Vào `DevicesPage` để đăng ký thiết bị (`POST /api/v1/devices`) và gán vào phòng. `deviceCategory=CSI` là mặc định; danh sách này và tab Giám sát chỉ hiển thị CSI. Thiết bị `REMINDER` chỉ hiển thị trong tab **Thuốc**.
   - Chỉnh sửa/xoá hồ sơ người thân, chỉnh sửa/xoá phòng và chỉnh sửa/xoá thiết bị. Phòng đang có thiết bị gán cần gỡ thiết bị trước khi xoá.
 - Tài khoản caregiver tạo ở màn hình Đăng ký (`identity_service`) là riêng với hồ sơ người cao tuổi (`care_service`). Cần tạo hồ sơ người cao tuổi từ Trang chủ hoặc tab **Cài đặt** thì các tab Giám sát và Thuốc mới có đối tượng để hiển thị dữ liệu.
 
@@ -116,6 +117,7 @@ flutter run
 | Đăng nhập / Đăng ký / Refresh / Me | `/api/v1/auth/{login,register,refresh,logout,me}` | `identity_service` |
 | Hồ sơ người cao tuổi, Nhà, Phòng | `/api/v1/me/elderly`, `/api/v1/elderly/**`, `/api/v1/homes/**` | `care_service` |
 | Lịch & Nhật ký uống thuốc | `/api/v1/elderly/{id}/medication-schedules`, `/api/v1/medication-logs/**` | `care_service` |
+| Đồng bộ lại lịch hiện có tới reminder devices | `POST /api/v1/elderly/{id}/medication-schedules/sync` | `care_service` |
 | Thiết bị & Gán phòng | `/api/v1/devices/**` | `device_service` |
 | Trạng thái & Hoạt động CSI | `/api/v1/elderly/{id}/devices/states`, `/api/v1/elderly/{id}/activities`, `/api/v1/elderly/{id}/monitoring/stream` (SSE) | `monitoring_service` |
 | Sự kiện té ngã & SOS | `/api/v1/elderly/{id}/events`, `/api/v1/events/**`, `/api/v1/elderly/{id}/sos` | `event_service` |

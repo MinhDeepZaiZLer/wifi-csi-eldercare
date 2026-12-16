@@ -168,6 +168,14 @@ class MedicationNotifier extends StateNotifier<MedicationState> {
     );
   }
 
+  Future<String?> syncSchedulesForElderly(String elderlyId) async {
+    final res = await _repo.syncSchedulesForElderly(elderlyId);
+    return res.when(
+      success: (_) => null,
+      failure: (failure) => failure.message,
+    );
+  }
+
   Future<String?> deleteSchedule(String scheduleId, String elderlyId) async {
     final res = await _repo.deleteSchedule(scheduleId);
     return res.when(

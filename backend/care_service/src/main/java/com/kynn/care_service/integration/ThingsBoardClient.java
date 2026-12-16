@@ -35,15 +35,17 @@ public class ThingsBoardClient {
 
         // ThingsBoard dùng URL tuyệt đối (không qua Eureka) nên KHÔNG dùng load-balanced builder.
         RestClient.Builder builder = RestClient.builder().baseUrl(baseUrl);
-        String authorization = normalizeBearer(jwtToken);
-        if (authorization != null) {
-            builder.defaultHeader(HttpHeaders.AUTHORIZATION, authorization);
-        } else if (apiKey != null && !apiKey.isBlank()) {
+        if (apiKey != null && !apiKey.isBlank()) {
             String key = apiKey.trim();
             if (!key.regionMatches(true, 0, "ApiKey ", 0, 7)) {
                 key = "ApiKey " + key;
             }
             builder.defaultHeader("X-Authorization", key);
+        } else {
+            String authorization = normalizeBearer(jwtToken);
+            if (authorization != null) {
+                builder.defaultHeader(HttpHeaders.AUTHORIZATION, authorization);
+            }
         }
         this.restClient = builder.build();
     }

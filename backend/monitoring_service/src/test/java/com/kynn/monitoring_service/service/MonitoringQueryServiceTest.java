@@ -97,6 +97,31 @@ class MonitoringQueryServiceTest {
     }
 
     @Test
+    void getElderlyDeviceStates_excludesReminderDevicesFromMonitoring() {
+        UUID elderlyId = UUID.randomUUID();
+        UUID roomId = UUID.randomUUID();
+        UUID csiDeviceId = UUID.randomUUID();
+        UUID reminderDeviceId = UUID.randomUUID();
+
+        when(careServiceClient.getElderlyContext(elderlyId)).thenReturn(
+                new CareServiceClient.ElderlyContextDto(
+                        null, null, List.of(new CareServiceClient.RoomDto(roomId, UUID.randomUUID(), "Bedroom"))));
+        when(deviceServiceClient.getDevicesByRoom(roomId)).thenReturn(List.of(
+                new DeviceServiceClient.DeviceDto(
+                        csiDeviceId, "ESP32-CSI", null, "Sensor", "ESP32_CSI", "ACTIVE", "CSI"),
+                new DeviceServiceClient.DeviceDto(
+                        reminderDeviceId, "ESP32-MED", null, "Reminder", "ESP32_REMINDER", "ACTIVE", "REMINDER")));
+        when(latestStateRepository.findByDeviceIdIn(List.of(csiDeviceId))).thenReturn(List.of());
+
+        List<DeviceStateResponse> result = queryService.getElderlyDeviceStates(elderlyId);
+
+        assertEquals(1, result.size());
+        assertEquals(csiDeviceId, result.getFirst().deviceId());
+        assertEquals("OFFLINE", result.getFirst().onlineStatus());
+        verify(latestStateRepository).findByDeviceIdIn(List.of(csiDeviceId));
+    }
+
+    @Test
     void getElderlyActivities_combinesActivityAndDateFilters() {
         UUID elderlyId = UUID.randomUUID();
         UUID roomId = UUID.randomUUID();
