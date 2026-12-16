@@ -137,6 +137,7 @@ void tb_client_publish_fall(const infer_result_t *r)
     cJSON_AddStringToObject(root, "event", "fall");
     cJSON_AddNumberToObject(root, "score", r->fall_score);
     cJSON_AddStringToObject(root, "state", r->state ? r->state : "fall");
+    cJSON_AddNumberToObject(root, "motion", r->motion);
 
     char *json = cJSON_PrintUnformatted(root);
     if (json) {

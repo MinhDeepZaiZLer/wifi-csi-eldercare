@@ -62,9 +62,16 @@ static void infer_task(void *arg)
             .motion = motion,
             .model_ok = false,
         };
+        int64_t infer_start_us = 0;
+#if CONFIG_LINK_MODE_WIFI_MQTT
         if (csi_window_ready(&s_window)) {
+            infer_start_us = esp_timer_get_time();
             infer_run(&s_window, motion, &res);
         }
+#endif
+        const float infer_ms = infer_start_us
+                                   ? (float)(esp_timer_get_time() - infer_start_us) / 1000.0f
+                                   : 0.0f;
 
         const csi_features_t features = {
             .rssi = last_rssi,
@@ -76,15 +83,24 @@ static void infer_task(void *arg)
             .packets_dropped = dropped,
         };
 
-        char line[256];
+        char scores_str[128] = {0};
+        size_t scores_pos = 0;
+        for (int i = 0; i < WIFALL_NUM_CLASSES; i++) {
+            scores_pos += snprintf(scores_str + scores_pos, sizeof(scores_str) - scores_pos,
+                                   "%s%.3f", i ? "," : "", res.scores[i]);
+        }
+
+        char line[512];
         snprintf(line, sizeof(line),
                  "INFER,{\"rssi\":%.1f,\"pps\":%.1f,\"motion\":%.4f,\"presence\":%d,"
                  "\"state\":\"%s\",\"fall\":%d,\"score\":%.4f,\"model_ok\":%d,"
+                 "\"infer_ms\":%.1f,\"scores\":[%s],"
                  "\"csi_len\":%u,\"total\":%lu,\"dropped\":%lu}",
                  features.rssi, features.pps, features.motion,
                  features.presence ? 1 : 0, res.state ? res.state : "unknown",
-                 res.fall ? 1 : 0, res.fall_score, res.model_ok ? 1 : 0,
-                 (unsigned)features.csi_len, (unsigned long)features.packets_total,
+                  res.fall ? 1 : 0, res.fall_score, res.model_ok ? 1 : 0,
+                  infer_ms, scores_str,
+                  (unsigned)features.csi_len, (unsigned long)features.packets_total,
                  (unsigned long)features.packets_dropped);
         uart_line_emit(line);
 
@@ -105,7 +121,7 @@ static void infer_task(void *arg)
 
 void infer_task_start(void)
 {
-    BaseType_t ok = xTaskCreatePinnedToCore(infer_task, "infer", 6144, NULL, 5, NULL, 1);
+    BaseType_t ok = xTaskCreatePinnedToCore(infer_task, "infer", 10240, NULL, 5, NULL, 1);
     if (ok != pdPASS) {
         ESP_LOGE(TAG, "failed to create inference task");
     }

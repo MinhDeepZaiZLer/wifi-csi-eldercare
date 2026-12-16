@@ -9,7 +9,7 @@ config CSI_CHANNEL
 
 config SEND_FREQUENCY
     int "ESP-NOW send rate (Hz)"
-    default 100
-    range 10 200
+    default 50
+    range 10 100
 
 endmenu

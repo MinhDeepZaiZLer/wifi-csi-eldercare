@@ -38,17 +38,17 @@ Expected after a few seconds:
 
 ```
 CSI_DATA,1234,1a:00:00:00:00:00,...
-INFER,{"rssi":-41.0,"pps":73.4,"motion":0.0312,"presence":1,...}
+INFER,{"rssi":-41.0,"pps":50.0,"motion":0.0312,"presence":1,...}
 ```
 
-Exit the monitor with `Ctrl+]`. No `INFER` lines: wait for the 250-packet
-window (~3.4 s at 73 pps), confirm the sender is powered and on the same channel,
-and check that only the sender MAC is accepted.
+Exit the monitor with `Ctrl+]`. No `INFER` lines: wait for the 100-packet
+window (~2 s at 50 pps), confirm the sender is powered and on the same channel,
+and check that only the sender MAC is accepted. Expected `csi_len` is `128`
+(HT20, 64 raw subcarriers); `motion` uses the 100x52 window.
 
-`CSI_DATA` at 100 Hz saturates 921600 baud, which is why the measured rate is
-~73 pps. For a bridge-only demo, disable **Emit CSI_DATA CSV on UART** in
-`menuconfig` (the `INFER` lines continue); re-enable it before recording
-training data with `csi_labeler`.
+For a bridge-only demo, disable **Emit CSI_DATA CSV on UART** in `menuconfig`
+(the `INFER` lines continue); re-enable it before recording training data with
+`csi_labeler`.
 
 ## 4. Bridge to ThingsBoard
 
@@ -73,9 +73,11 @@ move when someone walks through the link.
 
 1. Empty room: `state` `empty`, low `motion`.
 2. Walk through the link: `state` `walk`, `motion` rises, `presence` 1.
-3. Sit / stand near the link: `state` changes.
+3. Sit / stand near the link: `state` changes (`sit` / `stand` once the model
+   is integrated; `motion` in fallback mode).
 4. Fall trial: `event: fall` and a spike in the chart (until the trained model
-   is integrated, only the rule-based fallback runs; `model_ok:0`).
+   is integrated, only the rule-based fallback runs; `model_ok:0`). The current
+   model classes are `Jump, fall, sit, stand, walk`; `empty` is rule-based.
 5. Show the serial `INFER` line and the ThingsBoard chart side by side.
 
 ## 7. Direct MQTT later

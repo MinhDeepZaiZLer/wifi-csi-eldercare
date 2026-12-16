@@ -2,7 +2,7 @@
 
 ## 1. Create the device
 
-1. Sign in at <https://thingsboard.cloud> (free tier: 5 devices, 1M data
+1. Sign in at <https://eu.thingsboard.cloud> (Cloud EU; free tier: 5 devices, 1M data
    points/month, 30-day retention).
 2. **Entities → Devices → + Add new device**.
 3. Name: `csi-node-room-01`, profile `default`, transport `MQTT`.
@@ -23,7 +23,7 @@ Copy-Item .env.example .env
 ```
 
 The bridge reads `INFER` lines on `COM11` at 921600 baud and publishes the same
-5-key payload the firmware would send directly. See `tools/tb_bridge/README.md`.
+6-key payload the firmware would send directly. See `tools/tb_bridge/README.md`.
 
 ## 3. Path B: ESP32-S3 direct MQTT (needs a 2.4 GHz AP)
 
@@ -36,7 +36,7 @@ idf.py menuconfig
 Set under **ElderCare CSI Node**:
 
 - `Output mode` → `WiFi + ThingsBoard MQTT`
-- `ThingsBoard host` → `thingsboard.cloud`
+- `ThingsBoard host` → `mqtt.eu.thingsboard.cloud` (MQTT broker; Web UI is `eu.thingsboard.cloud`)
 - `ThingsBoard MQTT port` → `1883` (or `8883` with TLS on)
 - `ThingsBoard access token` → your token
 - `WiFi SSID` / `WiFi password` → a **2.4 GHz** network
@@ -45,8 +45,24 @@ Set under **ElderCare CSI Node**:
 
 Then `idf.py -p COM11 flash monitor`. Look for `MQTT connected` in the log.
 
-Why this is not used yet: the available AP (`MR.LAM CAFE`) is 5 GHz only and
-channel 36, so the S3 cannot associate and CSI cannot run on the same channel.
+Why CSI capture is not used on that AP: `MR.LAM CAFE` is 5 GHz only and channel
+36, so the S3 cannot associate and CSI cannot run on the same channel.
+
+### Path B2: ThingsBoard simulator (no CSI, no sender)
+
+To test the ESP -> ThingsBoard Cloud path first, select
+`Output mode` -> `WiFi + ThingsBoard simulator (no CSI)` in menuconfig. It skips
+CSI/ESP-NOW entirely and publishes a simulated 5-class AI stream
+(`walk -> sit -> lie -> get_up -> walk -> fall -> walk -> empty`, repeating) with
+`model_ok=1`. Use the same TB host/token/WiFi settings as Path B, plus:
+
+- `ThingsBoard host` = `mqtt.eu.thingsboard.cloud`, `Use TLS (mqtts)` = on,
+  `ThingsBoard MQTT port` = `8883`
+- `Telemetry publish interval` = 15 s or higher
+
+Expected log: `tb_client: MQTT connected` followed by `tb_sim: sim 1/8: state=walk`.
+No backend changes are needed: the device just needs to appear in TB Cloud with
+the telemetry keys listed in `telemetry-schema.md`.
 
 ## 4. Verify data
 
@@ -74,8 +90,8 @@ Device → **Latest telemetry** should show `rssi`, `pps`, `motion`, `presence`,
 
 | Source | Keys | Interval | Points/month |
 | --- | --- | --- | --- |
-| Telemetry | 5 | 15 s | ~864,000 |
-| Fall events | 3 | rare | negligible |
+| Telemetry | 6 | 15 s | ~1,040,000 (use 20 s for headroom) |
+| Fall events | 4 | rare | negligible |
 
 Raw CSI is **not** uploaded: ~29,568 points/s would exhaust the 1M monthly
 quota in about 34 seconds. Keep `TB_PUBLISH_INTERVAL_S` at 15 s or higher

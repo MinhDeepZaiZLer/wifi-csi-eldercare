@@ -63,11 +63,11 @@ Every `TB_PUBLISH_INTERVAL_S` seconds (default 15 s):
 ```json
 {
   "rssi": -42.0,
-  "pps": 73.4,
+  "pps": 50.0,
   "motion": 0.0312,
   "presence": 1,
-  "state": "walking",
-  "csi_len": 384
+  "state": "walk",
+  "csi_len": 128
 }
 ```
 
@@ -104,5 +104,5 @@ ThingsBoard free tier (1M points). Do not lower `--interval` below ~10 s for a
 - `serial error`: wrong port or the port is open in another program.
 - `MQTT connect failed rc=4/5`: wrong token or token for another device.
 - No `INFER` lines: node still warming up (`csi_window_ready` needs a full
-  250-packet window) or no ESP-NOW sender on the same channel.
+  400-packet window, about 8 s at 50 pps) or no ESP-NOW sender on the same channel.
 - Payloads look static: verify `CSI_DATA` rate with `--debug`.
