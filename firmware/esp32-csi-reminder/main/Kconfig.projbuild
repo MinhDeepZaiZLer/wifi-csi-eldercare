@@ -1,0 +1,60 @@
+menu "ElderCare Medication Reminder"
+
+config WIFI_SSID
+    string "WiFi SSID (2.4 GHz)"
+    default ""
+
+config WIFI_PASSWORD
+    string "WiFi password"
+    default ""
+
+config TB_HOST
+    string "ThingsBoard host"
+    default "mqtt.eu.thingsboard.cloud"
+
+config TB_PORT
+    int "ThingsBoard MQTT port"
+    default 8883
+    range 1 65535
+
+config TB_TLS
+    bool "Use TLS (mqtts)"
+    default y
+
+config TB_TOKEN
+    string "ThingsBoard access token"
+    default ""
+
+config TB_SUBJECT
+    string "Subject id"
+    default "subject-01"
+
+config TB_ROOM
+    string "Room id"
+    default "room-01"
+
+config REMINDER_LED_GPIO
+    int "Reminder LED GPIO"
+    default 2
+    help
+        GPIO driving the reminder LED. Wire an external LED if the board has no
+        usable built-in LED. Set active level below to match your wiring.
+
+config REMINDER_LED_ACTIVE_LEVEL
+    int "LED active level"
+    default 1
+    range 0 1
+    help
+        Level that turns the LED on.
+
+config REMINDER_BLINK_TIMES
+    int "Blink count per reminder"
+    default 6
+    range 1 100
+
+config REMINDER_BLINK_MS
+    int "Blink interval (ms)"
+    default 250
+    range 50 5000
+
+endmenu
