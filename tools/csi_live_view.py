@@ -33,6 +33,7 @@ WINDOW = 100
 N_SUB = 52
 CSI_LEN = 128
 INFER_INTERVAL = 0.5
+ESP_UNCERTAIN_THRESHOLD = 0.40
 DEFAULT_MODEL_DIR = (
     Path(__file__).resolve().parents[1] / "ai" / "notebook_output" / "results"
 )
@@ -202,6 +203,51 @@ def parse_csi_line(line):
     return {"pkt": pkt, "rssi": rssi, "channel": channel}
 
 
+def _as_float(value, default=0.0):
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def parse_infer_line(line):
+    idx = line.find("INFER,")
+    if idx < 0:
+        return None
+    try:
+        info = json.loads(line[idx + len("INFER,"):].strip())
+    except (json.JSONDecodeError, TypeError):
+        return None
+    if not isinstance(info, dict):
+        return None
+
+    scores = info.get("scores")
+    if isinstance(scores, list) and scores:
+        try:
+            scores = np.asarray([float(v) for v in scores], dtype=np.float32)
+        except (TypeError, ValueError):
+            scores = None
+    else:
+        scores = None
+
+    fall_score = _as_float(info.get("score"))
+    confidence = (
+        float(np.max(scores)) if scores is not None and scores.size else fall_score
+    )
+    return {
+        "state": str(info.get("state", "unknown")),
+        "confidence": confidence,
+        "fall_score": fall_score,
+        "scores": scores,
+        "model_ok": bool(info.get("model_ok", 0)),
+        "fall": bool(info.get("fall", 0)),
+        "fall_alert": bool(info.get("fall_alert", 0)),
+        "fall_gate": str(info.get("fall_gate", "")),
+        "infer_ms": _as_float(info.get("infer_ms")),
+        "motion": _as_float(info.get("motion")),
+    }
+
+
 def csi_to_amp(pkt):
     arr = np.asarray(pkt, dtype=np.float32)
     if arr.size != CSI_LEN:
@@ -230,6 +276,16 @@ class LiveState:
         self.pred = None
         self.score = 0.0
         self.infer_ms = 0.0
+        self.esp_state = None
+        self.esp_confidence = 0.0
+        self.esp_fall_score = 0.0
+        self.esp_scores = None
+        self.esp_model_ok = False
+        self.esp_fall = False
+        self.esp_fall_alert = False
+        self.esp_fall_gate = ""
+        self.esp_infer_ms = 0.0
+        self.esp_motion = 0.0
         self.connected = False
         self.error = ""
 
@@ -247,6 +303,16 @@ class LiveState:
             self.pred = None
             self.score = 0.0
             self.infer_ms = 0.0
+            self.esp_state = None
+            self.esp_confidence = 0.0
+            self.esp_fall_score = 0.0
+            self.esp_scores = None
+            self.esp_model_ok = False
+            self.esp_fall = False
+            self.esp_fall_alert = False
+            self.esp_fall_gate = ""
+            self.esp_infer_ms = 0.0
+            self.esp_motion = 0.0
             self.error = ""
 
     def snapshot(self):
@@ -264,6 +330,18 @@ class LiveState:
                 "pred": self.pred,
                 "score": self.score,
                 "infer_ms": self.infer_ms,
+                "esp_state": self.esp_state,
+                "esp_confidence": self.esp_confidence,
+                "esp_fall_score": self.esp_fall_score,
+                "esp_scores": (
+                    None if self.esp_scores is None else self.esp_scores.copy()
+                ),
+                "esp_model_ok": self.esp_model_ok,
+                "esp_fall": self.esp_fall,
+                "esp_fall_alert": self.esp_fall_alert,
+                "esp_fall_gate": self.esp_fall_gate,
+                "esp_infer_ms": self.esp_infer_ms,
+                "esp_motion": self.esp_motion,
                 "connected": self.connected,
                 "error": self.error,
             }
@@ -306,6 +384,21 @@ class SerialWorker(threading.Thread):
                 if not raw:
                     continue
                 line = raw.decode("utf-8", errors="replace").strip()
+                if "INFER," in line:
+                    esp = parse_infer_line(line)
+                    if esp is not None:
+                        with self.state.lock:
+                            self.state.esp_state = esp["state"]
+                            self.state.esp_confidence = esp["confidence"]
+                            self.state.esp_fall_score = esp["fall_score"]
+                            self.state.esp_scores = esp["scores"]
+                            self.state.esp_model_ok = esp["model_ok"]
+                            self.state.esp_fall = esp["fall"]
+                            self.state.esp_fall_alert = esp["fall_alert"]
+                            self.state.esp_fall_gate = esp["fall_gate"]
+                            self.state.esp_infer_ms = esp["infer_ms"]
+                            self.state.esp_motion = esp["motion"]
+                    continue
                 if "CSI_DATA" not in line:
                     continue
                 parsed = parse_csi_line(line)
@@ -413,14 +506,23 @@ class App:
         )
         self.connect_btn.grid(row=0, column=5, padx=(0, 14))
 
-        self.pred_label = tk.Label(
+        self.esp_label = tk.Label(
             top,
-            text="Chờ CSI...",
-            font=("Segoe UI", 20, "bold"),
+            text="ESP: --",
+            font=("Segoe UI", 16, "bold"),
             fg="#555555",
             anchor="w",
         )
-        self.pred_label.grid(row=0, column=6, sticky="w")
+        self.esp_label.grid(row=0, column=6, sticky="w", padx=(0, 18))
+
+        self.pred_label = tk.Label(
+            top,
+            text="LOCAL: --",
+            font=("Segoe UI", 16, "bold"),
+            fg="#555555",
+            anchor="w",
+        )
+        self.pred_label.grid(row=0, column=7, sticky="w")
 
         self.stats_label = ttk.Label(
             self.root,
@@ -429,6 +531,14 @@ class App:
             padding=(12, 2, 12, 6),
         )
         self.stats_label.pack(side=tk.TOP, fill=tk.X)
+
+        self.esp_stats_label = ttk.Label(
+            self.root,
+            text="ESP: chờ dữ liệu...",
+            font=("Consolas", 10),
+            padding=(12, 0, 12, 6),
+        )
+        self.esp_stats_label.pack(side=tk.TOP, fill=tk.X)
 
     def _build_plots(self):
         frame = ttk.Frame(self.root, padding=(8, 0, 8, 8))
@@ -473,16 +583,50 @@ class App:
         self.ax_prob.set_ylim(0, 1.05)
         self.ax_prob.set_ylabel("Probability")
         self.ax_prob.grid(True, axis="y", alpha=0.25)
-        self.bars = self.ax_prob.bar(
-            CLASSES,
+        x = np.arange(len(CLASSES))
+        width = 0.38
+        self.esp_bars = self.ax_prob.bar(
+            x - width / 2,
             np.zeros(len(CLASSES)),
+            width,
             color=CLASS_COLORS,
-            alpha=0.85,
+            alpha=0.45,
+            label="ESP",
         )
+        self.bars = self.ax_prob.bar(
+            x + width / 2,
+            np.zeros(len(CLASSES)),
+            width,
+            color=CLASS_COLORS,
+            alpha=0.9,
+            label="LOCAL",
+        )
+        self.ax_prob.set_xticks(x)
+        self.ax_prob.set_xticklabels(CLASSES)
+        self.ax_prob.legend(loc="upper right", fontsize=8)
         self.prob_texts = []
+        self.esp_prob_texts = []
         for i in range(len(CLASSES)):
+            self.esp_prob_texts.append(
+                self.ax_prob.text(
+                    i - width / 2,
+                    0.02,
+                    "",
+                    ha="center",
+                    va="bottom",
+                    fontsize=7,
+                    color="#555555",
+                )
+            )
             self.prob_texts.append(
-                self.ax_prob.text(i, 0.02, "0", ha="center", va="bottom")
+                self.ax_prob.text(
+                    i + width / 2,
+                    0.02,
+                    "",
+                    ha="center",
+                    va="bottom",
+                    fontsize=7,
+                )
             )
 
         self.canvas = FigureCanvasTkAgg(self.fig, master=frame)
@@ -558,6 +702,7 @@ class App:
         latest = snap["latest"]
         window = snap["window"]
         probs = snap["probs"]
+        esp_scores = snap["esp_scores"]
 
         if latest is not None:
             self.line.set_ydata(latest)
@@ -594,7 +739,7 @@ class App:
             if pred in CLASSES:
                 color = CLASS_COLORS[CLASSES.index(pred)]
                 self.pred_label.config(
-                    text=f"{pred.upper()}  {snap['score'] * 100:.1f}%",
+                    text=f"LOCAL: {pred.upper()}  {snap['score'] * 100:.1f}%",
                     fg=color,
                 )
         else:
@@ -605,7 +750,7 @@ class App:
             self.ax_prob.set_title("Xác suất model")
             if len(window) < WINDOW:
                 self.pred_label.config(
-                    text=f"Đang thu CSI {len(window)}/{WINDOW}...",
+                    text=f"LOCAL: đang thu CSI {len(window)}/{WINDOW}...",
                     fg="#555555",
                 )
             elif self.model is None:
@@ -615,6 +760,45 @@ class App:
             else:
                 self.pred_label.config(text="Chờ suy luận...", fg="#555555")
 
+        if esp_scores is not None and len(esp_scores) == len(CLASSES):
+            for bar, value in zip(self.esp_bars, esp_scores):
+                bar.set_height(float(value))
+            for text, value in zip(self.esp_prob_texts, esp_scores):
+                text.set_text(f"{value:.2f}")
+                text.set_y(float(value) + 0.02)
+        else:
+            for bar in self.esp_bars:
+                bar.set_height(0.0)
+            for text in self.esp_prob_texts:
+                text.set_text("")
+
+        esp_state = snap["esp_state"]
+        esp_conf = snap["esp_confidence"]
+        esp_uncertain = (
+            esp_state in CLASSES and esp_conf < ESP_UNCERTAIN_THRESHOLD
+        )
+        if esp_state:
+            color = (
+                CLASS_COLORS[CLASSES.index(esp_state)]
+                if esp_state in CLASSES and not esp_uncertain
+                else "#777777"
+            )
+            if esp_uncertain:
+                text = (
+                    f"ESP: UNCERTAIN  "
+                    f"({esp_state.upper()} {esp_conf * 100:.1f}%)"
+                )
+            else:
+                text = f"ESP: {esp_state.upper()}  {esp_conf * 100:.1f}%"
+            self.esp_label.config(text=text, fg=color)
+        else:
+            self.esp_label.config(text="ESP: chờ INFER...", fg="#555555")
+
+        local_state = snap["pred"] or "--"
+        esp_title = (
+            f"uncertain({esp_state})" if esp_uncertain else (esp_state or "--")
+        )
+        self.ax_prob.set_title(f"ESP: {esp_title} | LOCAL: {local_state}")
         self.canvas.draw_idle()
 
     def _update_stats(self, snap):
@@ -636,6 +820,24 @@ class App:
                 f"motion={snap['motion']:.4f} | "
                 f"cửa sổ={len(snap['window'])}/{WINDOW} | "
                 f"infer={snap['infer_ms']:.1f} ms | {model_text} | {conn}"
+            )
+        )
+
+        esp_state = snap["esp_state"] or "?"
+        esp_uncertain = (
+            snap["esp_state"] in CLASSES
+            and snap["esp_confidence"] < ESP_UNCERTAIN_THRESHOLD
+        )
+        self.esp_stats_label.config(
+            text=(
+                f"ESP={esp_state} conf={snap['esp_confidence']:.3f} "
+                f"uncertain={int(esp_uncertain)} "
+                f"fall={snap['esp_fall_score']:.3f} "
+                f"alert={int(snap['esp_fall_alert'])} "
+                f"gate={snap['esp_fall_gate'] or '-'} "
+                f"ok={int(snap['esp_model_ok'])} "
+                f"motion={snap['esp_motion']:.4f} "
+                f"infer={snap['esp_infer_ms']:.1f} ms"
             )
         )
 

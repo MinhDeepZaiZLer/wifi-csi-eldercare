@@ -14,6 +14,7 @@
 #include "med_scheduler.h"
 #include "med_store.h"
 #include "reminder_led.h"
+#include "csi_sender.h"
 
 static const char *TAG = "reminder";
 
@@ -116,6 +117,7 @@ static void wifi_connect(void)
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
     ESP_ERROR_CHECK(esp_wifi_set_storage(WIFI_STORAGE_RAM));
     ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_NONE));
+    ESP_ERROR_CHECK(esp_wifi_set_bandwidth(WIFI_IF_STA, WIFI_BW_HT20));
 
     wifi_config_t wc = {0};
     strncpy((char *)wc.sta.ssid, CONFIG_WIFI_SSID, sizeof(wc.sta.ssid) - 1);
@@ -167,6 +169,10 @@ void app_main(void)
     wifi_connect();
     if (!wifi_wait_ip(15000)) {
         ESP_LOGW(TAG, "no IP yet; MQTT will retry when WiFi connects");
+    }
+
+    if (!csi_sender_start()) {
+        ESP_LOGE(TAG, "CSI sender failed to start; medication reminder remains active");
     }
 
     if (!tb_client_start()) {

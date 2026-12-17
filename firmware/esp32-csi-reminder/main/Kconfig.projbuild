@@ -33,19 +33,40 @@ config TB_ROOM
     string "Room id"
     default "room-01"
 
-config REMINDER_LED_GPIO
-    int "Reminder LED GPIO"
-    default 2
+config CSI_CHANNEL
+    int "CSI / ESP-NOW channel"
+    default 11
+    range 1 13
     help
-        GPIO driving the reminder LED. Wire an external LED if the board has no
-        usable built-in LED. Set active level below to match your wiring.
+        Must match the CSI receiver and the WiFi access point channel.
 
-config REMINDER_LED_ACTIVE_LEVEL
-    int "LED active level"
-    default 1
-    range 0 1
+config CSI_SEND_FREQUENCY
+    int "CSI sender rate (Hz)"
+    default 50
+    range 10 100
+
+config REMINDER_LED_GPIO
+    int "WS2812 reminder LED GPIO"
+    default 38
+    range -1 48
     help
-        Level that turns the LED on.
+        GPIO driving the onboard WS2812 data input. ESP32-S3-DevKitC-1 v1.1
+        uses GPIO38; the older v1.0 uses GPIO48. Set -1 to disable.
+
+config REMINDER_LED_GPIO_ALT
+    int "Secondary WS2812 GPIO (-1 to disable)"
+    default 48
+    range -1 48
+    help
+        Optional second WS2812 output. The reminder drives both pins so either
+        ESP32-S3-DevKitC-1 revision lights up. Set -1 to use only the primary.
+
+config REMINDER_LED_DURATION_MS
+    int "Reminder LED duration (ms)"
+    default 10000
+    range 1000 60000
+    help
+        How long the white LED blinks for each medication reminder.
 
 config REMINDER_BLINK_TIMES
     int "Blink count per reminder"

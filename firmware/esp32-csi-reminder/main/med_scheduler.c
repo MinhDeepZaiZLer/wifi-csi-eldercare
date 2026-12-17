@@ -255,7 +255,7 @@ static void confirm_oldest_active(void)
 
     reminder_led_stop();
     if (s_active_count > 0) {
-        reminder_led_trigger(CONFIG_REMINDER_BLINK_TIMES, CONFIG_REMINDER_BLINK_MS);
+        reminder_led_trigger_for_ms(CONFIG_REMINDER_LED_DURATION_MS, CONFIG_REMINDER_BLINK_MS);
     }
 }
 
@@ -316,7 +316,7 @@ static void check_schedules(time_t now)
                      schedule.dosage[0] ? schedule.dosage : "-",
                      r->time, sched_iso,
                      schedule.timezone[0] ? schedule.timezone : "default");
-            reminder_led_trigger(CONFIG_REMINDER_BLINK_TIMES, CONFIG_REMINDER_BLINK_MS);
+            reminder_led_trigger_for_ms(CONFIG_REMINDER_LED_DURATION_MS, CONFIG_REMINDER_BLINK_MS);
         }
     }
 }

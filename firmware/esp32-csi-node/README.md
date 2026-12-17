@@ -1,7 +1,8 @@
 # esp32-csi-node
 
-RX node for the WiFi-CSI eldercare system. It receives ESP-NOW frames from
-`esp32-csi-sender`, extracts CSI, and either:
+RX node for the WiFi-CSI eldercare system. It receives ESP-NOW frames from the
+standalone `esp32-csi-sender` or the CSI sender integrated into
+`esp32-csi-reminder`, extracts CSI, and either:
 
 - **UART mode (default):** prints `CSI_DATA` CSV + `INFER` JSON on UART0 at
   921600 baud for `tools/tb_bridge` and `tools/csi_labeler`.
@@ -20,8 +21,10 @@ idf.py build
 idf.py -p COM11 flash monitor
 ```
 
-In `menuconfig` set `ElderCare CSI Node -> Output mode`, the WiFi channel, the
-ThingsBoard host/port/token, and the 2.4 GHz SSID/password.
+In `menuconfig` set `ElderCare CSI Node -> Output mode`, the WiFi channel, CSI
+sender MAC, ThingsBoard host/port/token, and the 2.4 GHz SSID/password. The
+standalone sender uses `1a:00:00:00:00:00`; the combined COM7 reminder sender
+uses the board's base STA MAC.
 
 The sender must use the same channel. In WiFi mode the channel must also match
 the AP channel.

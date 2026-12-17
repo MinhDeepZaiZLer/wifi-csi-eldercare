@@ -29,10 +29,106 @@ config CSI_CHANNEL
     help
         Must match the sender. In WiFi mode it must also match the AP channel.
 
+config CSI_SENDER_MAC
+    string "CSI sender MAC address"
+    default "1a:00:00:00:00:00"
+    help
+        MAC address of the ESP-NOW transmitter, in aa:bb:cc:dd:ee:ff format.
+
 config INFER_PERIOD_MS
     int "Inference period (ms)"
     default 2000
     range 200 10000
+
+config WIFALL_MOTION_THRESHOLD_X10000
+    int "Motion gate threshold (value x 10000)"
+    default 200
+    range 0 1000
+    help
+        Minimum motion score required before the model state is used.
+        For example, 200 means 0.0200 and 35 means 0.0035.
+
+config WIFALL_FALL_SCORE_THRESHOLD_X100
+    int "Fall score threshold (value x 100)"
+    default 80
+    range 0 100
+    help
+        Minimum fall class score required before a fall is reported.
+        For example, 80 means 0.80.
+
+config FALL_CONFIRM_SAMPLES
+    int "Consecutive fall inferences to confirm"
+    default 2
+    range 1 10
+    help
+        Number of consecutive inference results that must report fall
+        before the alert is confirmed.
+
+config FALL_REARM_SAMPLES
+    int "Consecutive non-fall inferences to re-arm"
+    default 2
+    range 1 20
+    help
+        Number of consecutive non-fall inference results required before
+        the detector can raise another fall alert.
+
+config FALL_COOLDOWN_SECONDS
+    int "Fall alert cooldown (s)"
+    default 60
+    range 0 3600
+    help
+        Minimum time between confirmed fall alerts. A fall episode that
+        starts during the cooldown is consumed without a second alert.
+
+choice ROOM_CALIBRATION_MODE
+    prompt "Room calibration mode"
+    default ROOM_CALIBRATION_MODE_SUBTRACT
+    help
+        How the active room baseline is applied before CSI inference.
+    config ROOM_CALIBRATION_MODE_SUBTRACT
+        bool "Subtract baseline mean"
+    config ROOM_CALIBRATION_MODE_ZSCORE
+        bool "Robust z-score"
+endchoice
+
+config ROOM_CALIBRATION_DEFAULT_MS
+    int "Default calibration duration (ms)"
+    default 30000
+    range 5000 120000
+    help
+        Empty-room capture duration used by the RPC command when no
+        duration is supplied.
+
+config ROOM_CALIBRATION_BOOT_MS
+    int "Calibrate on boot (ms, 0 disables)"
+    default 0
+    range 0 120000
+    help
+        When non-zero, start an empty-room capture on the first CSI packet
+        after boot. Use this for UART-only testing where ThingsBoard RPC is
+        not available.
+
+config ROOM_CALIBRATION_MAX_AMP_X10
+    int "Calibrated amplitude clamp (value x 10)"
+    default 450
+    range 100 2550
+    help
+        Upper clamp after calibration. The deployed model was trained on
+        amplitudes up to about 45, so 450 is the safe default.
+
+config ROOM_PROFILE_DEFAULT_NAME
+    string "Default room profile name"
+    default "room1"
+    help
+        Used when calibration starts without a name. Max 11 characters,
+        letters/digits/_/- only.
+
+config ROOM_PROFILE_MATCH_MAX_DIST_X100
+    int "Auto-select max distance (value x 100)"
+    default 250
+    range 10 1000
+    help
+        Maximum normalized distance for fingerprint auto-selection.
 
 config TB_HOST
     string "ThingsBoard host (MQTT broker)"

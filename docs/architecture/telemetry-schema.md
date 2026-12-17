@@ -22,7 +22,7 @@ One message every `TB_PUBLISH_INTERVAL_S` (default 15 s), six keys:
 | `rssi` | float | dBm | RSSI of the last received CSI packet |
 | `pps` | float | packets/s | CSI packets received during the last inference period |
 | `motion` | float | 0..1 | Mean absolute amplitude change over the 100×52 window, divided by 255 |
-| `presence` | int | 0/1 | `0` when `motion <= 0.02` (state `empty`); `1` when the model classifies an activity |
+| `presence` | int | 0/1 | `0` when `motion` is below the configured model gate (state `empty`); `1` when the model classifies an activity |
 | `state` | string | - | See state values below |
 | `csi_len` | int | bytes | CSI payload length, `128` for HT20 on ESP32-S3 |
 
@@ -44,19 +44,24 @@ Example:
 | Value | Origin |
 | --- | --- |
 | `warmup` | window not full yet (first ~2 s) |
-| `empty` | `motion <= 0.02`, no activity detected |
+| `empty` | `motion` is below the configured model gate; no activity state is reported |
 | `Jump`, `fall`, `sit`, `stand`, `walk` | model classes, in output order |
 | `motion` | rule-based fallback when no model is loaded |
 
 The current `model_wifall_config.h` exports the five class names exactly as
 shown above (note the capital `J` in `Jump`). `empty` is not a model class; it
-comes from the motion threshold and suppresses the model result. The app should
-treat `state` as a case-sensitive string.
+comes from the configurable motion threshold and suppresses the model result.
+The default gate is `0.0200`; it can be set through
+`WIFALL_MOTION_THRESHOLD_X10000` (e.g. `35` means `0.0035`). Calibrate against
+empty-room noise before production use. The app should treat `state` as a
+case-sensitive string.
 
 ## Fall event
 
 Published only on the rising edge of `fall` (one message per event, retained by
-the firmware client):
+the firmware client). The `fall` class must be the top class and its score must
+be at least `0.80`; a lower-confidence `fall` prediction is reported as
+`state: "motion"` so backend activity routing does not create a fall event:
 
 ```json
 {

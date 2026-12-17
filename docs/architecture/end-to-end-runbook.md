@@ -3,18 +3,23 @@
 ## Prerequisites
 
 - ESP-IDF 5.5.6: `. C:\esp\v5.5.6\esp-idf\export.ps1` in every new shell.
-- Sender on `COM7`, receiver on `COM11` (check Device Manager; ports change).
+- Combined medication reminder / CSI sender on `COM7`, receiver on `COM11`
+  (check Device Manager; ports change).
 - Both boards flashed with the same `CSI_CHANNEL` (default 11).
 - `tools\tb_bridge\.venv` installed and `.env` with `TB_TOKEN`.
 
-## 1. Build and flash the sender
+## 1. Build and flash the combined reminder / sender
 
 ```powershell
-cd D:\dacn2\source_code\firmware\esp32-csi-sender
+cd D:\dacn2\source_code\firmware\esp32-csi-reminder
 . C:\esp\v5.5.6\esp-idf\export.ps1
 idf.py build
 idf.py -p COM7 flash
 ```
+
+The reminder board starts its ESP-NOW sender after WiFi initialization. Keep
+its existing local WiFi and ThingsBoard configuration; do not flash the
+standalone `esp32-csi-sender` project to COM7 while reminder service is needed.
 
 ## 2. Build and flash the receiver
 
@@ -24,6 +29,10 @@ cd D:\dacn2\source_code\firmware\esp32-csi-node
 idf.py build
 idf.py -p COM11 flash
 ```
+
+Set `CSI sender MAC` in receiver `menuconfig` to the COM7 board's STA MAC. The
+default value is for the standalone sender and will not match the combined
+reminder board.
 
 The receiver stays in UART mode by default. Do not open `idf.py monitor` while
 the bridge is running: the port is exclusive.
@@ -37,7 +46,7 @@ idf.py -p COM11 monitor
 Expected after a few seconds:
 
 ```
-CSI_DATA,1234,1a:00:00:00:00:00,...
+CSI_DATA,1234,84:fc:e6:6a:26:98,...
 INFER,{"rssi":-41.0,"pps":50.0,"motion":0.0312,"presence":1,...}
 ```
 

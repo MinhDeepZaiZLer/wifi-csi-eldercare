@@ -15,15 +15,44 @@ extern const uint8_t model_wifall_tflite_start[] asm("_binary_model_wifall_tflit
 extern const uint8_t model_wifall_tflite_end[] asm("_binary_model_wifall_tflite_end");
 
 static const char *TAG = "infer";
-static constexpr int kFallbackClasses = 10;
+static constexpr float kMotionThreshold =
+    (float)CONFIG_WIFALL_MOTION_THRESHOLD_X10000 / 10000.0f;
+static constexpr float kFallScoreThreshold =
+    (float)CONFIG_WIFALL_FALL_SCORE_THRESHOLD_X100 / 100.0f;
 
 static tflite::MicroInterpreter *g_interpreter = nullptr;
 static TfLiteTensor *g_input = nullptr;
 static TfLiteTensor *g_output = nullptr;
 static uint8_t *g_arena = nullptr;
-static float g_scores[kFallbackClasses];
+static float g_scores[WIFALL_NUM_CLASSES];
 static bool g_model_ready = false;
 static int g_fall_class = -1;
+
+static void release_model(void)
+{
+    delete g_interpreter;
+    g_interpreter = nullptr;
+    g_input = nullptr;
+    g_output = nullptr;
+    if (g_arena) {
+        heap_caps_free(g_arena);
+        g_arena = nullptr;
+    }
+    g_model_ready = false;
+}
+
+static void set_fallback_result(float motion, infer_result_t *out)
+{
+    out->motion = motion;
+    out->presence = motion > kMotionThreshold;
+    out->state = out->presence ? "motion" : "empty";
+    out->fall = false;
+    out->fall_score = 0.0f;
+    out->model_ok = false;
+    for (int i = 0; i < WIFALL_NUM_CLASSES; i++) {
+        out->scores[i] = 0.0f;
+    }
+}
 
 static void register_ops(tflite::MicroMutableOpResolver<24> &resolver)
 {
@@ -93,14 +122,29 @@ bool infer_init(void)
 
     g_input = g_interpreter->input(0);
     g_output = g_interpreter->output(0);
-    if (!g_input || !g_output || g_input->dims->size < 3 ||
+    if (!g_input || !g_output || !g_input->dims || !g_output->dims ||
+        g_input->dims->size != 4 ||
+        g_input->dims->data[0] != 1 ||
         g_input->dims->data[1] != WIFALL_INPUT_WINDOW ||
-        g_input->dims->data[2] != WIFALL_INPUT_SUBCARRIERS) {
-        ESP_LOGE(TAG, "Input shape không khớp 100x52");
+        g_input->dims->data[2] != WIFALL_INPUT_SUBCARRIERS ||
+        g_input->dims->data[3] != 1 ||
+        g_output->dims->size != 2 || g_output->dims->data[0] != 1 ||
+        g_output->dims->data[1] != WIFALL_NUM_CLASSES ||
+        (g_input->type != kTfLiteInt8 && g_input->type != kTfLiteFloat32) ||
+        (g_output->type != kTfLiteInt8 && g_output->type != kTfLiteFloat32)) {
+        ESP_LOGE(TAG, "Model tensor contract không khớp input [1,%d,%d,1], output [1,%d]",
+                 WIFALL_INPUT_WINDOW, WIFALL_INPUT_SUBCARRIERS, WIFALL_NUM_CLASSES);
+        release_model();
         return false;
     }
 
     g_fall_class = find_fall_class();
+    if (g_fall_class < 0) {
+        ESP_LOGE(TAG, "Model không có class 'fall'");
+        release_model();
+        return false;
+    }
+
     g_model_ready = true;
     ESP_LOGI(TAG, "TFLM sẵn sàng: model=%u B arena=%u KB in=%s out=%s",
              (unsigned)model_size, (unsigned)CONFIG_WIFALL_TFLM_ARENA_KB,
@@ -116,15 +160,7 @@ void infer_run(const csi_window_t *w, float motion, infer_result_t *out)
     }
 
     if (!g_model_ready || !w || !g_input || !g_output) {
-        out->motion = motion;
-        out->presence = motion > 0.02f;
-        out->state = out->presence ? "motion" : "empty";
-        out->fall = false;
-        out->fall_score = 0.0f;
-        out->model_ok = false;
-        for (int i = 0; i < WIFALL_NUM_CLASSES; i++) {
-            out->scores[i] = 0.0f;
-        }
+        set_fallback_result(motion, out);
         return;
     }
 
@@ -143,10 +179,13 @@ void infer_run(const csi_window_t *w, float motion, infer_result_t *out)
         }
     }
 
-    g_interpreter->Invoke();
+    if (g_interpreter->Invoke() != kTfLiteOk) {
+        ESP_LOGE(TAG, "TFLM Invoke thất bại");
+        set_fallback_result(motion, out);
+        return;
+    }
 
-    const int classes = WIFALL_NUM_CLASSES < kFallbackClasses ? WIFALL_NUM_CLASSES : kFallbackClasses;
-    for (int i = 0; i < classes; i++) {
+    for (int i = 0; i < WIFALL_NUM_CLASSES; i++) {
         if (g_output->type == kTfLiteInt8) {
             g_scores[i] = ((int)g_output->data.int8[i] - WIFALL_OUTPUT_ZERO_POINT) * WIFALL_OUTPUT_SCALE;
         } else {
@@ -155,21 +194,25 @@ void infer_run(const csi_window_t *w, float motion, infer_result_t *out)
     }
 
     int best = 0;
-    for (int i = 1; i < classes; i++) {
+    for (int i = 1; i < WIFALL_NUM_CLASSES; i++) {
         if (g_scores[i] > g_scores[best]) {
             best = i;
         }
     }
 
     out->fall_score = (g_fall_class >= 0) ? g_scores[g_fall_class] : 0.0f;
-    if (motion <= 0.02f) {
+    if (motion <= kMotionThreshold) {
         out->state = "empty";
         out->presence = false;
         out->fall = false;
     } else {
-        out->state = WIFALL_CLASS_NAMES[best];
+        const bool confident_fall =
+            best == g_fall_class && out->fall_score >= kFallScoreThreshold;
+        out->state = (best == g_fall_class && !confident_fall)
+                         ? "motion"
+                         : WIFALL_CLASS_NAMES[best];
         out->presence = true;
-        out->fall = (g_fall_class == best);
+        out->fall = confident_fall;
     }
     out->motion = motion;
     out->model_ok = true;

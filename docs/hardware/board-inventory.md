@@ -2,8 +2,12 @@
 
 | Role | Port | Base MAC | USB serial | Firmware |
 | --- | --- | --- | --- | --- |
-| TX sender | `COM7` | `84:fc:e6:6a:26:98` | `5CE5225877` | `esp32-csi-sender` |
+| Medication reminder + TX sender | `COM7` | `84:fc:e6:6a:26:98` | `5CE5225877` | `esp32-csi-reminder` (integrated 50 Hz ESP-NOW sender) |
 | RX node | `COM11` | `30:30:f9:16:ff:30` | `5CE4106896` | `esp32-csi-node` |
+
+> **Current bench assignment (2026-12-16):** `COM7` runs the medication
+> reminder and CSI sender in one firmware. Keep its original STA MAC and local
+> ThingsBoard configuration. `COM11` remains the CSI RX node.
 
 Both boards:
 
@@ -13,9 +17,10 @@ Both boards:
 - 2.4 GHz WiFi only; 5 GHz APs cannot be used.
 - Powered and flashed over the same USB cable.
 
-The sender overrides its own MAC to `1a:00:00:00:00:00`; the receiver filters CSI
-by that address. The base MACs above stay unchanged and are used to identify the
-boards.
+The standalone `esp32-csi-sender` overrides its MAC to
+`1a:00:00:00:00:00`. The combined COM7 firmware does not override its MAC; set
+the receiver's `CSI_SENDER_MAC` to COM7's base MAC shown above. The setting is
+local in the ignored receiver `sdkconfig`.
 
 ## If the COM numbers change
 
@@ -36,12 +41,21 @@ Serial numbers are stable across replugs; the port number is not.
 - Distance 1–3 m, both boards fixed at about 1 m height, facing each other.
 - Move the boards only between sessions; keep the layout fixed during a session.
 
-## Verified builds
+## Builds
 
 | Firmware | Binary | Free space |
 | --- | --- | --- |
 | Sender | 719,776 B | 53% of 1.5 MB app slot |
-| Node | 728,448 B | 77% of 3 MB OTA slot |
+| Node | 12,554,688 B | 4% of 12.5 MB factory app partition |
+| Reminder + CSI sender (COM7) | 1,011,408 B | 4% of 1 MB app slot |
 
-Node output verified: `csi_len = 384`, about 73 packets/s, `INFER` every 1 s,
-no ring drops over a 20 s capture. UART console is a custom UART0 at 921600.
+The reminder and node builds compile with IDF 5.5.6. On-device smoke test:
+COM11 loaded the 11.36 MB model, received about 48 packets/s from COM7 with no
+drops, and reported `state=empty`, `model_ok=1` in a quiet room. A TFLM
+invocation took about 7.36 s; no fall trial or accuracy evaluation has been
+performed. This latency must be improved before treating the detector as
+real-time. The current capture contract is `csi_len = 128` and a 100x52 window.
+
+The previous HT40 firmware was verified at `csi_len = 384`, about 73 packets/s,
+and `INFER` every 1 s; that result is superseded and must not be used as
+evidence for the current build. UART console is a custom UART0 at 921600.
