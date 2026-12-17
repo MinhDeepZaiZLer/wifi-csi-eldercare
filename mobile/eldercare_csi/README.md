@@ -15,3 +15,23 @@ A few resources to get you started if this is your first Flutter project:
 For help getting started with Flutter development, view the
 [online documentation](https://docs.flutter.dev/), which offers tutorials,
 samples, guidance on mobile development, and a full API reference.
+
+## Firebase Cloud Messaging (Android)
+
+Push delivery requires a Firebase project and backend FCM credentials:
+
+1. Register an Android app in Firebase with application ID
+   `com.example.eldercare_csi`.
+2. Download its `google-services.json` into `android/app/`. Do not commit this
+   project-specific configuration.
+3. Enable Firebase Cloud Messaging and configure the Notification Service's
+   FCM endpoint and bearer token as described in
+   `../../backend/HANDOVER.md`.
+4. Run `flutter pub get` and start the app. Accept the notification permission
+   prompt and sign in; the app registers and refreshes its FCM token with the
+   backend automatically.
+
+Push notifications received while the app is in the foreground appear as an
+in-app banner. Notifications received in the background are displayed by
+Android, and tapping either opens the notification inbox. Signing out marks
+the current FCM token inactive on the backend.

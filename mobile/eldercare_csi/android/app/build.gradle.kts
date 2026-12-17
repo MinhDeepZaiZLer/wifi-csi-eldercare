@@ -1,7 +1,12 @@
 plugins {
     id("com.android.application")
+    id("com.google.gms.google-services") version "4.4.4" apply false
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
+}
+
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
 }
 
 android {

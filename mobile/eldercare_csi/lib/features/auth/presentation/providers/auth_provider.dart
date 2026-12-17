@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/providers/core_providers.dart';
 import '../../../../core/storage/app_preferences.dart';
+import '../../../notification/data/services/fcm_push_service.dart';
 import '../../data/datasources/auth_remote_datasource.dart';
 import '../../data/repositories/auth_repository_impl.dart';
 import '../../domain/entities/user_entity.dart';
@@ -52,8 +53,9 @@ class AuthNotifier extends StateNotifier<AuthState> {
   final RegisterUseCase _registerUseCase;
   final GetCurrentUserUseCase _getMeUseCase;
   final LogoutUseCase _logoutUseCase;
+  final FcmPushService _pushService;
 
-  AuthNotifier(this._repo, this._prefs)
+  AuthNotifier(this._repo, this._prefs, this._pushService)
       : _loginUseCase = LoginUseCase(_repo),
         _registerUseCase = RegisterUseCase(_repo),
         _getMeUseCase = GetCurrentUserUseCase(_repo),
@@ -119,6 +121,8 @@ class AuthNotifier extends StateNotifier<AuthState> {
   }
 
   Future<void> logout() async {
+    await _pushService.stop();
+    await _pushService.unregisterCurrentToken();
     await _logoutUseCase();
     await _prefs.setSelectedElderlyId(null);
     state = const AuthState(status: AuthStatus.unauthenticated);
@@ -137,6 +141,7 @@ final authProvider = StateNotifierProvider<AuthNotifier, AuthState>((ref) {
   final notifier = AuthNotifier(
     ref.watch(authRepositoryProvider),
     ref.watch(appPreferencesProvider),
+    ref.watch(fcmPushServiceProvider),
   );
   ref.listen<int>(sessionExpiredCounterProvider, (_, _) {
     notifier.forceUnauthenticated();
