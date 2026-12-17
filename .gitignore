@@ -89,6 +89,7 @@ pnpm-debug.log*
 *.pfx
 secrets/
 certs/
+backend/notification_service/src/main/resources/eldercare-csi-credential.json
 
 # ---------- Logs ----------
 *.log

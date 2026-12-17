@@ -35,3 +35,10 @@ Push notifications received while the app is in the foreground appear as an
 in-app banner. Notifications received in the background are displayed by
 Android, and tapping either opens the notification inbox. Signing out marks
 the current FCM token inactive on the backend.
+
+Fall and SOS alerts use `assets/fall_notification.mp3` while the app is in the
+foreground and an Android notification channel with the same sound while in
+the background. Android keeps notification channel settings after creation;
+to hear a changed channel sound during development, uninstall and reinstall
+the app or create a new channel ID. Medication notifications keep the default
+sound.

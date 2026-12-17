@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:audioplayers/audioplayers.dart';
 import 'package:dio/dio.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -13,24 +14,26 @@ import '../../../../core/providers/core_providers.dart';
 final firebaseConfiguredProvider = Provider<bool>((ref) => false);
 
 final fcmPushServiceProvider = Provider<FcmPushService>((ref) {
-  return FcmPushService(
+  final service = FcmPushService(
     dio: ref.watch(dioClientProvider).dio,
     firebaseConfigured: ref.watch(firebaseConfiguredProvider),
   );
+  ref.onDispose(() => unawaited(service.dispose()));
+  return service;
 });
 
 class FcmPushService {
+  static const _criticalAlertTypes = {'FALL_ALERT', 'SOS_ALERT'};
+
   final Dio _dio;
   final bool _firebaseConfigured;
+  final AudioPlayer _alertPlayer = AudioPlayer();
   StreamSubscription<RemoteMessage>? _messageSubscription;
   StreamSubscription<RemoteMessage>? _openedSubscription;
   StreamSubscription<String>? _tokenSubscription;
   bool _active = false;
 
-  FcmPushService({
-    required this._dio,
-    required this._firebaseConfigured,
-  });
+  FcmPushService({required this._dio, required this._firebaseConfigured});
 
   Future<void> start({
     required void Function(RemoteMessage message) onForegroundMessage,
@@ -61,9 +64,12 @@ class FcmPushService {
       await _registerToken(await messaging.getToken());
       if (!_active) return;
 
-      _messageSubscription = FirebaseMessaging.onMessage.listen(
-        onForegroundMessage,
-      );
+      _messageSubscription = FirebaseMessaging.onMessage.listen((message) {
+        if (_criticalAlertTypes.contains(message.data['type'])) {
+          unawaited(_playAlertSound());
+        }
+        onForegroundMessage(message);
+      });
       _openedSubscription = FirebaseMessaging.onMessageOpenedApp.listen(
         onNotificationOpened,
       );
@@ -89,6 +95,11 @@ class FcmPushService {
     _messageSubscription = null;
     _openedSubscription = null;
     _tokenSubscription = null;
+  }
+
+  Future<void> dispose() async {
+    await stop();
+    await _alertPlayer.dispose();
   }
 
   Future<void> unregisterCurrentToken() async {
@@ -123,6 +134,15 @@ class FcmPushService {
       );
     } on DioException catch (error) {
       debugPrint('FCM token registration failed: ${error.message}');
+    }
+  }
+
+  Future<void> _playAlertSound() async {
+    try {
+      await _alertPlayer.stop();
+      await _alertPlayer.play(AssetSource('fall_notification.mp3'));
+    } on Exception catch (error) {
+      debugPrint('Could not play critical alert sound: $error');
     }
   }
 }

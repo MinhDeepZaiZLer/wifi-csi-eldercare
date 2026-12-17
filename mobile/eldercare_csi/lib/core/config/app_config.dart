@@ -11,7 +11,8 @@ class AppConfig {
     if (kIsWeb) return 'http://localhost:8080';
     switch (defaultTargetPlatform) {
       case TargetPlatform.android:
-        return 'http://10.0.2.2:8080';
+        // return 'http://10.0.2.2:8080';
+        return 'https://jusskynn.tail5c0944.ts.net';
       default:
         return 'http://localhost:8080';
     }
